@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "studio.ai.bizmaster_tz.twa",
+      "sha256_cert_fingerprints": [
+        "56:70:7E:4B:11:0A:50:DA:F9:D6:13:28:EB:DA:2E:74:9E:52:41:0B:A8:9C:95:F6:65:CB:DE:45:60:9D:27:13"
+      ]
+    }
+  }
+]

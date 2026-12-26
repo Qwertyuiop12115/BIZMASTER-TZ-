@@ -1,0 +1,17 @@
+{
+  "appId": "tz.bizmaster.app",
+  "appName": "BIZMASTER TZ",
+  "webDir": "www",
+  "backgroundColor": "#0B1F3A",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#0B1F3A"
+  },
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false,
+    "errorPath": "index.html"
+  }
+}

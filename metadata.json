@@ -1,0 +1,6 @@
+{
+  "name": "BIZMASTER TZ",
+  "description": "Business management SaaS platform for small and medium-sized businesses in Tanzania to track sales, expenses, inventory, customers, and reports in TZS.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

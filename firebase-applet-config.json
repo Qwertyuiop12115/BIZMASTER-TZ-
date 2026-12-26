@@ -1,0 +1,12 @@
+{
+  "projectId": "bizmaster-web",
+  "appId": "1:436898662652:web:d53ef6c872e8a792ae2f79",
+  "apiKey": "AIzaSyBP_Du-7oV9VGSqRHk6xYC2W-FVhK-1_xg",
+  "authDomain": "bizmaster-web.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-bizmastertz-d476e023-7624-4f00-b9be-0540b722534f",
+  "storageBucket": "bizmaster-web.firebasestorage.app",
+  "messagingSenderId": "436898662652",
+  "measurementId": "G-H1DGMZ63C5",
+  "oAuthClientId": "436898662652-1eag87ek1c49hrgof7cmabter8v3qqav.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
+}
