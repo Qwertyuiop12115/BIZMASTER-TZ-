@@ -13,5 +13,12 @@
     "androidScheme": "https",
     "cleartext": false,
     "errorPath": "index.html"
+  },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": ["google.com"],
+      "serverClientId": "436898662652-1eag87ek1c49hrgof7cmabter8v3qqav.apps.googleusercontent.com"
+    }
   }
 }

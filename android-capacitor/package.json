@@ -2,13 +2,14 @@
   "name": "bizmaster-tz-android",
   "version": "1.0.0",
   "private": true,
-  "description": "Native Android WebView wrapper (Capacitor) for BIZMASTER TZ so the app always appears as BIZMASTER TZ with no Chrome label.",
+  "description": "Native Android WebView wrapper (Capacitor) for BIZMASTER TZ with native Google Sign-In.",
   "scripts": {
     "cap:add": "cap add android",
     "cap:sync": "cap sync android",
     "cap:open": "cap open android"
   },
   "dependencies": {
+    "@capacitor-firebase/authentication": "^6.3.1",
     "@capacitor/android": "^6.2.0",
     "@capacitor/core": "^6.2.0"
   },

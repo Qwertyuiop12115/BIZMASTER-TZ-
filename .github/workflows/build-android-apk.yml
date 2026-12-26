@@ -51,11 +51,38 @@ jobs:
       - name: Install ImageMagick for Android launcher icons
         run: sudo apt-get update -y && sudo apt-get install -y imagemagick
 
+      - name: Restore optional stable signing keystore
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          mkdir -p "$HOME/.android"
+          if [[ -n "$KEYSTORE_B64" ]]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "Restored stable debug.keystore from secret."
+          else
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated temporary debug.keystore (save secret ANDROID_DEBUG_KEYSTORE_B64 to keep SHA-1 stable)."
+          fi
+
+      - name: Print APK SHA-1 fingerprint for Firebase Console
+        shell: bash
+        run: |
+          SHA1=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep "SHA1:" | sed 's/.*SHA1: //')
+          echo "### Android APK Signing SHA-1" >> "$GITHUB_STEP_SUMMARY"
+          echo "Package name: \`tz.bizmaster.app\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA-1: \`$SHA1\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA-1 fingerprint: $SHA1"
+
       - name: Install Capacitor dependencies
         working-directory: android-capacitor
         run: npm install --no-audit --no-fund
 
-      - name: Configure Capacitor with published URL
+      - name: Configure Capacitor with published URL and Google Sign-In
         working-directory: android-capacitor
         env:
           TARGET_URL: ${{ steps.url.outputs.app_url }}
@@ -78,12 +105,35 @@ jobs:
               '*.gstatic.com',
             ],
           };
+          cfg.plugins = cfg.plugins || {};
+          cfg.plugins.FirebaseAuthentication = {
+            skipNativeAuth: true,
+            providers: ['google.com'],
+            serverClientId: '436898662652-1eag87ek1c49hrgof7cmabter8v3qqav.apps.googleusercontent.com',
+          };
           fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n');
           NODE
 
       - name: Generate native Android project
         working-directory: android-capacitor
         run: npx cap add android && npx cap sync android
+
+      - name: Install optional google-services.json for native Google Sign-In
+        shell: bash
+        env:
+          GS_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          DEST="android-capacitor/android/app/google-services.json"
+          if [[ -n "$GS_JSON" ]]; then
+            printf '%s\n' "$GS_JSON" > "$DEST"
+            echo "Wrote google-services.json from GitHub Secret GOOGLE_SERVICES_JSON."
+          elif [[ -f "android-capacitor/google-services.json" ]]; then
+            cp "android-capacitor/google-services.json" "$DEST"
+            echo "Copied android-capacitor/google-services.json."
+          else
+            echo "::warning::google-services.json haikupatikana. Weka GitHub Secret GOOGLE_SERVICES_JSON ili Google Sign-In ifanye kazi ndani ya APK."
+            echo "⚠️ **Google Sign-In:** Weka \`GOOGLE_SERVICES_JSON\` kwenye GitHub Secrets (na \`SHA-1\` hapo juu kwenye Firebase Console)." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Generate BIZMASTER TZ app icons for all Android densities
         shell: bash
@@ -116,7 +166,6 @@ jobs:
             convert "$ICON_MASK" -resize "${f}x${f}" "$RES/mipmap-$d/ic_launcher_foreground.png"
           done
 
-          # Solid brand navy adaptive icon background
           mkdir -p "$RES/values"
           if [[ -f "$RES/values/ic_launcher_background.xml" ]]; then
             sed -i 's|<color name="ic_launcher_background">.*</color>|<color name="ic_launcher_background">#0B1F3A</color>|g' "$RES/values/ic_launcher_background.xml"
@@ -129,18 +178,16 @@ jobs:
           EOF
           fi
 
-      - name: Configure app name, brand colors, and camera permission
+      - name: Configure app name, Web Client ID, and camera permission
         shell: bash
         run: |
           MANIFEST="android-capacitor/android/app/src/main/AndroidManifest.xml"
           STRINGS="android-capacitor/android/app/src/main/res/values/strings.xml"
 
-          # Ensure CAMERA permission exists for barcode scanning
           if ! grep -q "android.permission.CAMERA" "$MANIFEST"; then
             sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <application|' "$MANIFEST"
           fi
 
-          # Ensure exact launcher app name is BIZMASTER TZ
           cat > "$STRINGS" <<'EOF'
           <?xml version='1.0' encoding='utf-8'?>
           <resources>
@@ -148,6 +195,8 @@ jobs:
               <string name="title_activity_main">BIZMASTER TZ</string>
               <string name="package_name">tz.bizmaster.app</string>
               <string name="custom_url_scheme">tz.bizmaster.app</string>
+              <string name="default_web_client_id">436898662652-1eag87ek1c49hrgof7cmabter8v3qqav.apps.googleusercontent.com</string>
+              <string name="server_client_id">436898662652-1eag87ek1c49hrgof7cmabter8v3qqav.apps.googleusercontent.com</string>
           </resources>
           EOF
 
