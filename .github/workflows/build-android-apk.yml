@@ -37,6 +37,49 @@ jobs:
           echo "app_url=$CLEAN_URL" >> "$GITHUB_OUTPUT"
           echo "Building BIZMASTER TZ APK for: $CLEAN_URL"
 
+      - name: Validate google-services.json secret
+        id: gs
+        shell: bash
+        env:
+          GS_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [[ -n "$GS_JSON" ]]; then
+            printf '%s\n' "$GS_JSON" > /tmp/google-services.json
+          elif [[ -f "android-capacitor/google-services.json" ]]; then
+            cp "android-capacitor/google-services.json" /tmp/google-services.json
+          else
+            echo "::error::Secret ya GOOGLE_SERVICES_JSON haipo! Bila google-services.json, app yenye Google Sign-In inajifunga (crash) ikifunguliwa. Nenda GitHub Settings -> Secrets and variables -> Actions -> ongeza GOOGLE_SERVICES_JSON."
+            exit 1
+          fi
+
+          node <<'NODE'
+          const fs = require('fs');
+          let data;
+          try {
+            data = JSON.parse(fs.readFileSync('/tmp/google-services.json', 'utf8'));
+          } catch (err) {
+            console.error('::error::GOOGLE_SERVICES_JSON si JSON sahihi:', err.message);
+            process.exit(1);
+          }
+          const projectId = data?.project_info?.project_id;
+          const clients = Array.isArray(data?.client) ? data.client : [];
+          const match = clients.find(
+            (c) => c?.client_info?.android_client_info?.package_name === 'tz.bizmaster.app',
+          );
+          if (!match) {
+            const found = clients
+              .map((c) => c?.client_info?.android_client_info?.package_name)
+              .filter(Boolean)
+              .join(', ');
+            console.error(
+              `::error::google-services.json haina package_name 'tz.bizmaster.app' (zilizopatikana: ${found || 'hakuna'}).`,
+            );
+            process.exit(1);
+          }
+          const webOauth = (match.oauth_client || []).find((o) => o.client_type === 3);
+          console.log(`google-services.json OK! project=${projectId}, package=tz.bizmaster.app, webClient=${webOauth ? webOauth.client_id : 'MISSING'}`);
+          NODE
+
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
@@ -66,7 +109,7 @@ jobs:
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
-            echo "Generated temporary debug.keystore (save secret ANDROID_DEBUG_KEYSTORE_B64 to keep SHA-1 stable)."
+            echo "Generated temporary debug.keystore."
           fi
 
       - name: Print APK SHA-1 fingerprint for Firebase Console
@@ -76,6 +119,7 @@ jobs:
           echo "### Android APK Signing SHA-1" >> "$GITHUB_STEP_SUMMARY"
           echo "Package name: \`tz.bizmaster.app\`" >> "$GITHUB_STEP_SUMMARY"
           echo "SHA-1: \`$SHA1\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "google-services.json: Verified OK" >> "$GITHUB_STEP_SUMMARY"
           echo "SHA-1 fingerprint: $SHA1"
 
       - name: Install Capacitor dependencies
@@ -114,25 +158,29 @@ jobs:
           fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n');
           NODE
 
-      - name: Generate native Android project
+      - name: Generate native Android project and apply google-services.json
         working-directory: android-capacitor
-        run: npx cap add android && npx cap sync android
-
-      - name: Install optional google-services.json for native Google Sign-In
-        shell: bash
-        env:
-          GS_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          DEST="android-capacitor/android/app/google-services.json"
-          if [[ -n "$GS_JSON" ]]; then
-            printf '%s\n' "$GS_JSON" > "$DEST"
-            echo "Wrote google-services.json from GitHub Secret GOOGLE_SERVICES_JSON."
-          elif [[ -f "android-capacitor/google-services.json" ]]; then
-            cp "android-capacitor/google-services.json" "$DEST"
-            echo "Copied android-capacitor/google-services.json."
-          else
-            echo "::warning::google-services.json haikupatikana. Weka GitHub Secret GOOGLE_SERVICES_JSON ili Google Sign-In ifanye kazi ndani ya APK."
-            echo "⚠️ **Google Sign-In:** Weka \`GOOGLE_SERVICES_JSON\` kwenye GitHub Secrets (na \`SHA-1\` hapo juu kwenye Firebase Console)." >> "$GITHUB_STEP_SUMMARY"
+          npx cap add android
+          cp /tmp/google-services.json android/app/google-services.json
+          # Ensure Google Services Gradle plugin is applied so Default FirebaseApp always initializes
+          if ! grep -q "com.google.gms:google-services" android/build.gradle; then
+            node <<'NODE'
+            const fs = require('fs');
+            const p = 'android/build.gradle';
+            let txt = fs.readFileSync(p, 'utf8');
+            txt = txt.replace(
+              /dependencies\s*\{/,
+              "dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'",
+            );
+            fs.writeFileSync(p, txt);
+            NODE
+          fi
+          npx cap sync android
+          # Confirm google-services plugin will actually run
+          if ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
+            echo "" >> android/app/build.gradle
+            echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
           fi
 
       - name: Generate BIZMASTER TZ app icons for all Android densities
@@ -178,33 +226,40 @@ jobs:
           EOF
           fi
 
-      - name: Configure app name, Web Client ID, and camera permission
+      - name: Configure app name, server client ID, and camera permission
         shell: bash
         run: |
-          MANIFEST="android-capacitor/android/app/src/main/AndroidManifest.xml"
-          STRINGS="android-capacitor/android/app/src/main/res/values/strings.xml"
+          node <<'NODE'
+          const fs = require('fs');
+          const manifestPath = 'android-capacitor/android/app/src/main/AndroidManifest.xml';
+          let manifest = fs.readFileSync(manifestPath, 'utf8');
+          if (!manifest.includes('android.permission.CAMERA')) {
+            manifest = manifest.replace(
+              '<application',
+              '<uses-permission android:name="android.permission.CAMERA" />\n    <application',
+            );
+            fs.writeFileSync(manifestPath, manifest);
+          }
 
-          if ! grep -q "android.permission.CAMERA" "$MANIFEST"; then
-            sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <application|' "$MANIFEST"
-          fi
-
-          cat > "$STRINGS" <<'EOF'
-          <?xml version='1.0' encoding='utf-8'?>
+          const stringsPath = 'android-capacitor/android/app/src/main/res/values/strings.xml';
+          // Do NOT redefine default_web_client_id here; google-services.json generates it automatically
+          const stringsXml = `<?xml version='1.0' encoding='utf-8'?>
           <resources>
               <string name="app_name">BIZMASTER TZ</string>
               <string name="title_activity_main">BIZMASTER TZ</string>
               <string name="package_name">tz.bizmaster.app</string>
               <string name="custom_url_scheme">tz.bizmaster.app</string>
-              <string name="default_web_client_id">436898662652-1eag87ek1c49hrgof7cmabter8v3qqav.apps.googleusercontent.com</string>
               <string name="server_client_id">436898662652-1eag87ek1c49hrgof7cmabter8v3qqav.apps.googleusercontent.com</string>
           </resources>
-          EOF
+          `;
+          fs.writeFileSync(stringsPath, stringsXml);
+          NODE
 
       - name: Build Android APK (debug installable)
         working-directory: android-capacitor/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk ../../BIZMASTER-TZ.apk
 
       - name: Upload BIZMASTER-TZ.apk artifact
