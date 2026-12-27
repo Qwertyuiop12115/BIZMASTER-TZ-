@@ -125,11 +125,28 @@ jobs:
           echo "google-services.json: Verified OK" >> "$GITHUB_STEP_SUMMARY"
           echo "SHA-1 fingerprint: $SHA1"
 
+      - name: Build offline-first web bundle into Android APK
+        env:
+          VITE_API_BASE_URL: ${{ steps.url.outputs.app_url }}
+        run: |
+          npm ci --legacy-peer-deps --no-audit --no-fund || npm install --legacy-peer-deps --no-audit --no-fund
+          npm run build
+          rm -rf android-capacitor/www
+          mkdir -p android-capacitor/www
+          cp -R dist/. android-capacitor/www/
+          rm -rf android-capacitor/www/assets/aistudio
+          if [[ ! -f android-capacitor/www/index.html ]]; then
+            echo "::error::Bundled web app (android-capacitor/www/index.html) haikupatikana baada ya npm run build!"
+            exit 1
+          fi
+          echo "Offline-first web bundle ready in android-capacitor/www (API base: $VITE_API_BASE_URL)"
+          ls -lh android-capacitor/www/index.html
+
       - name: Install Capacitor dependencies
         working-directory: android-capacitor
         run: npm install --no-audit --no-fund
 
-      - name: Configure Capacitor with published URL and Google Sign-In
+      - name: Configure Capacitor offline-first bundle and Google Sign-In
         working-directory: android-capacitor
         env:
           TARGET_URL: ${{ steps.url.outputs.app_url }}
@@ -140,11 +157,13 @@ jobs:
           const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
           const targetUrl = process.env.TARGET_URL;
           const url = new URL(targetUrl);
+          // IMPORTANT: Do NOT set cfg.server.url or errorPath.
+          // Keeping the web bundle local inside android-capacitor/www/ allows
+          // cold-launch offline access even after clearing Recents or rebooting.
+          cfg.webDir = 'www';
           cfg.server = {
-            url: targetUrl,
             androidScheme: 'https',
             cleartext: false,
-            errorPath: 'index.html',
             allowNavigation: [
               url.hostname,
               '*.firebaseapp.com',
@@ -159,6 +178,7 @@ jobs:
             serverClientId: '436898662652-1eag87ek1c49hrgof7cmabter8v3qqav.apps.googleusercontent.com',
           };
           fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n');
+          console.log('Configured Capacitor offline-first local bundle (no server.url). API host:', url.hostname);
           NODE
 
       - name: Generate native Android project and apply google-services.json
@@ -359,6 +379,8 @@ jobs:
             **Link ya kudownload moja kwa moja:**
             https://github.com/${{ github.repository }}/releases/latest/download/BIZMASTER-TZ.apk
 
-            *(App URL: ${{ steps.url.outputs.app_url }})*
+            **Offline Mode:** Programu nzima imefungwa ndani ya APK hii (inafunguka hata bila intaneti baada ya kufunga Recents au kuzima simu, na kusawazisha data intaneti ikirudi).
+
+            *(Backend API URL: ${{ steps.url.outputs.app_url }})*
           files: BIZMASTER-TZ.apk
           make_latest: 'true'

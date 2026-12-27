@@ -163,6 +163,9 @@ export default function App() {
       if (data.user?.preferredLanguage) {
         syncUserLanguage(data.user.preferredLanguage);
       }
+      if (data.business && (typeof navigator === 'undefined' || navigator.onLine)) {
+        void api.warmOfflineCache();
+      }
     } catch (err) {
       setSessionError(
         err instanceof Error ? formatServerMessage(err.message) : t.common.unableToConnect,
@@ -198,8 +201,8 @@ export default function App() {
     const uid = firebaseUser?.uid;
     if (!uid) return;
 
-    const handleOnline = () => {
-      void syncOfflineQueue(uid);
+    const handleOnline = async () => {
+      await syncOfflineQueue(uid);
       void loadSession();
     };
     const handleSyncDone = (event: Event) => {

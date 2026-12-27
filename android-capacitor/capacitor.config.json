@@ -11,8 +11,7 @@
   },
   "server": {
     "androidScheme": "https",
-    "cleartext": false,
-    "errorPath": "index.html"
+    "cleartext": false
   },
   "plugins": {
     "FirebaseAuthentication": {

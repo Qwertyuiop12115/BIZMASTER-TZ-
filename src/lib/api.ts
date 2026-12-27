@@ -1,6 +1,14 @@
 import { auth, authFetch } from './firebase';
+import { apiUrl } from './apiBase';
 import {
+  appendOptimisticCustomerToCache,
+  appendOptimisticExpenseToCache,
+  appendOptimisticProductToCache,
   appendOptimisticSalesToCache,
+  appendOptimisticSupplierToCache,
+  applyOptimisticDebtPaymentToCache,
+  applyOptimisticRestockToCache,
+  enqueueOfflineAction,
   enqueueOfflineSale,
   isCacheableGetPath,
   isOfflineNetworkError,
@@ -503,15 +511,43 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
   }
 }
 
+let activeWarmPromise: Promise<void> | null = null;
+
+export async function warmOfflineCache(): Promise<void> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  if (activeWarmPromise) return activeWarmPromise;
+
+  activeWarmPromise = (async () => {
+    await auth.authStateReady();
+    if (!auth.currentUser) return;
+    const paths = [
+      '/api/dashboard',
+      '/api/products',
+      '/api/customers',
+      '/api/sales',
+      '/api/expenses',
+      '/api/debts',
+      '/api/suppliers',
+      '/api/reports',
+    ];
+    await Promise.allSettled(paths.map((p) => requestJson<unknown>(p)));
+  })().finally(() => {
+    activeWarmPromise = null;
+  });
+
+  return activeWarmPromise;
+}
+
 export const api = {
   getMe: () => requestJson<SessionPayload>('/api/me'),
+  warmOfflineCache,
   updateProfile: (fullName: string, phone?: string) =>
     requestJson<{ user: UserProfile }>('/api/me/profile', {
       method: 'PATCH',
       body: JSON.stringify(phone !== undefined ? { fullName, phone } : { fullName }),
     }),
   loginWithPhone: async (phone: string, password: string): Promise<{ customToken: string }> => {
-    const response = await fetch('/api/auth/login-phone', {
+    const response = await fetch(apiUrl('/api/auth/login-phone'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ phone, password }),
@@ -563,11 +599,50 @@ export const api = {
       limit: number | null;
       planCode: PlanCode;
     }>('/api/products'),
-  createProduct: (payload: Omit<ProductRecord, 'id' | 'businessId' | 'createdAt' | 'updatedAt'>) =>
-    requestJson<{ product: ProductRecord }>('/api/products', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  createProduct: async (
+    payload: Omit<ProductRecord, 'id' | 'businessId' | 'createdAt' | 'updatedAt'>,
+  ) => {
+    const queueLocally = () => {
+      const uid = auth.currentUser?.uid;
+      if (!uid) throw new Error('You must be signed in to add a product.');
+      const tempId = -Date.now();
+      const now = new Date().toISOString();
+      const cachedMe = readOfflineCache<SessionPayload>(uid, '/api/me');
+      const product: ProductRecord = {
+        ...payload,
+        id: tempId,
+        businessId: cachedMe?.data?.business?.id ?? 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      enqueueOfflineAction(uid, {
+        kind: 'product',
+        path: '/api/products',
+        payload,
+        tempId,
+        summary: payload.name,
+        totalTzs: Number(payload.sellingPriceTzs || 0) * Math.max(1, Number(payload.stockQty || 1)),
+      });
+      appendOptimisticProductToCache(uid, product);
+      return { product, offlineQueued: true as const };
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return queueLocally();
+    }
+    try {
+      return await requestJson<{ product: ProductRecord; offlineQueued?: boolean }>(
+        '/api/products',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+      );
+    } catch (err) {
+      if (isOfflineNetworkError(err)) return queueLocally();
+      throw err;
+    }
+  },
   updateProduct: (
     id: number,
     payload: Omit<ProductRecord, 'id' | 'businessId' | 'createdAt' | 'updatedAt'>,
@@ -578,11 +653,40 @@ export const api = {
     }),
   deleteProduct: (id: number) =>
     requestJson<{ deletedId: number }>(`/api/products/${id}`, { method: 'DELETE' }),
-  restockProduct: (id: number, addQty: number) =>
-    requestJson<{ product: ProductRecord }>(`/api/products/${id}/restock`, {
-      method: 'POST',
-      body: JSON.stringify({ addQty }),
-    }),
+  restockProduct: async (id: number, addQty: number) => {
+    const queueLocally = () => {
+      const uid = auth.currentUser?.uid;
+      if (!uid) throw new Error('You must be signed in to restock a product.');
+      const updated = applyOptimisticRestockToCache<ProductRecord>(uid, id, addQty);
+      if (!updated) {
+        throw new Error('Bidhaa hii haikupatikana kwenye hifadhi ya offline.');
+      }
+      enqueueOfflineAction(uid, {
+        kind: 'restock',
+        path: `/api/products/${id}/restock`,
+        payload: { addQty },
+        summary: `${updated.name} (+${addQty})`,
+        totalTzs: 0,
+      });
+      return { product: updated, offlineQueued: true as const };
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return queueLocally();
+    }
+    try {
+      return await requestJson<{ product: ProductRecord; offlineQueued?: boolean }>(
+        `/api/products/${id}/restock`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ addQty }),
+        },
+      );
+    } catch (err) {
+      if (isOfflineNetworkError(err)) return queueLocally();
+      throw err;
+    }
+  },
   importProducts: (
     items: Omit<ProductRecord, 'id' | 'businessId' | 'createdAt' | 'updatedAt'>[],
   ) =>
@@ -593,10 +697,35 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ items }),
     }),
-  lookupProductByBarcode: (barcode: string) =>
-    requestJson<{ product: ProductRecord }>(
-      `/api/products/barcode/${encodeURIComponent(barcode.trim())}`,
-    ),
+  lookupProductByBarcode: async (barcode: string) => {
+    const needle = barcode.trim().toLowerCase();
+    const lookupOffline = () => {
+      const uid = auth.currentUser?.uid;
+      const cached = readOfflineCache<{ products?: ProductRecord[] }>(uid, '/api/products');
+      const match = cached?.data?.products?.find(
+        (p) =>
+          (p.barcode && p.barcode.trim().toLowerCase() === needle) ||
+          (p.sku && p.sku.trim().toLowerCase() === needle),
+      );
+      if (!match) {
+        throw new Error('Bidhaa yenye barcode hii haikupatikana kwenye data ya offline.');
+      }
+      return { product: match };
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      await auth.authStateReady();
+      return lookupOffline();
+    }
+    try {
+      return await requestJson<{ product: ProductRecord }>(
+        `/api/products/barcode/${encodeURIComponent(barcode.trim())}`,
+      );
+    } catch (err) {
+      if (isOfflineNetworkError(err)) return lookupOffline();
+      throw err;
+    }
+  },
 
   getSales: () => requestJson<{ sales: SaleRecord[] }>('/api/sales'),
   createSale: async (payload: {
@@ -703,27 +832,99 @@ export const api = {
     requestJson<{ deletedId: number }>(`/api/sales/${id}`, { method: 'DELETE' }),
 
   getExpenses: () => requestJson<{ expenses: ExpenseRecord[] }>('/api/expenses'),
-  createExpense: (payload: {
+  createExpense: async (payload: {
     title: string;
     category: string;
     amountTzs: number;
     paymentMethod: string;
     notes: string;
     incurredAt?: string;
-  }) =>
-    requestJson<{ expense: ExpenseRecord }>('/api/expenses', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  }) => {
+    const queueLocally = () => {
+      const uid = auth.currentUser?.uid;
+      if (!uid) throw new Error('You must be signed in to record an expense.');
+      const cachedMe = readOfflineCache<SessionPayload>(uid, '/api/me');
+      const expense: ExpenseRecord = {
+        id: -Date.now(),
+        businessId: cachedMe?.data?.business?.id ?? 0,
+        title: payload.title,
+        category: payload.category,
+        amountTzs: Number(payload.amountTzs || 0),
+        paymentMethod: payload.paymentMethod,
+        notes: payload.notes ? `${payload.notes} [Offline]` : '[Offline]',
+        incurredAt: payload.incurredAt || new Date().toISOString(),
+      };
+      enqueueOfflineAction(uid, {
+        kind: 'expense',
+        path: '/api/expenses',
+        payload,
+        summary: payload.title,
+        totalTzs: Number(payload.amountTzs || 0),
+      });
+      appendOptimisticExpenseToCache(uid, expense);
+      return { expense, offlineQueued: true as const };
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return queueLocally();
+    }
+    try {
+      return await requestJson<{ expense: ExpenseRecord; offlineQueued?: boolean }>(
+        '/api/expenses',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+      );
+    } catch (err) {
+      if (isOfflineNetworkError(err)) return queueLocally();
+      throw err;
+    }
+  },
   deleteExpense: (id: number) =>
     requestJson<{ deletedId: number }>(`/api/expenses/${id}`, { method: 'DELETE' }),
 
   getCustomers: () => requestJson<{ customers: CustomerRecord[] }>('/api/customers'),
-  createCustomer: (payload: Omit<CustomerRecord, 'id' | 'businessId' | 'createdAt'>) =>
-    requestJson<{ customer: CustomerRecord }>('/api/customers', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  createCustomer: async (payload: Omit<CustomerRecord, 'id' | 'businessId' | 'createdAt'>) => {
+    const queueLocally = () => {
+      const uid = auth.currentUser?.uid;
+      if (!uid) throw new Error('You must be signed in to add a customer.');
+      const tempId = -Date.now();
+      const cachedMe = readOfflineCache<SessionPayload>(uid, '/api/me');
+      const customer: CustomerRecord = {
+        ...payload,
+        id: tempId,
+        businessId: cachedMe?.data?.business?.id ?? 0,
+        createdAt: new Date().toISOString(),
+      };
+      enqueueOfflineAction(uid, {
+        kind: 'customer',
+        path: '/api/customers',
+        payload,
+        tempId,
+        summary: payload.name,
+        totalTzs: 0,
+      });
+      appendOptimisticCustomerToCache(uid, customer);
+      return { customer, offlineQueued: true as const };
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return queueLocally();
+    }
+    try {
+      return await requestJson<{ customer: CustomerRecord; offlineQueued?: boolean }>(
+        '/api/customers',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+      );
+    } catch (err) {
+      if (isOfflineNetworkError(err)) return queueLocally();
+      throw err;
+    }
+  },
   updateCustomer: (
     id: number,
     payload: Omit<CustomerRecord, 'id' | 'businessId' | 'createdAt'>,
@@ -750,11 +951,44 @@ export const api = {
     requestJson<{ deletedId: number }>(`/api/customers/${id}`, { method: 'DELETE' }),
 
   getSuppliers: () => requestJson<{ suppliers: SupplierRecord[] }>('/api/suppliers'),
-  createSupplier: (payload: Omit<SupplierRecord, 'id' | 'businessId' | 'createdAt'>) =>
-    requestJson<{ supplier: SupplierRecord }>('/api/suppliers', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  createSupplier: async (payload: Omit<SupplierRecord, 'id' | 'businessId' | 'createdAt'>) => {
+    const queueLocally = () => {
+      const uid = auth.currentUser?.uid;
+      if (!uid) throw new Error('You must be signed in to add a supplier.');
+      const cachedMe = readOfflineCache<SessionPayload>(uid, '/api/me');
+      const supplier: SupplierRecord = {
+        ...payload,
+        id: -Date.now(),
+        businessId: cachedMe?.data?.business?.id ?? 0,
+        createdAt: new Date().toISOString(),
+      };
+      enqueueOfflineAction(uid, {
+        kind: 'supplier',
+        path: '/api/suppliers',
+        payload,
+        summary: payload.name,
+        totalTzs: 0,
+      });
+      appendOptimisticSupplierToCache(uid, supplier);
+      return { supplier, offlineQueued: true as const };
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return queueLocally();
+    }
+    try {
+      return await requestJson<{ supplier: SupplierRecord; offlineQueued?: boolean }>(
+        '/api/suppliers',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+      );
+    } catch (err) {
+      if (isOfflineNetworkError(err)) return queueLocally();
+      throw err;
+    }
+  },
   updateSupplier: (
     id: number,
     payload: Omit<SupplierRecord, 'id' | 'businessId' | 'createdAt'>,
@@ -812,7 +1046,7 @@ export const api = {
     requestJson<{ payments: DebtPaymentRecord[] }>(
       debtId ? `/api/debts/payments?debtId=${encodeURIComponent(String(debtId))}` : '/api/debts/payments',
     ),
-  recordDebtPayment: (
+  recordDebtPayment: async (
     debtId: number,
     payload: {
       amountTzs: number;
@@ -822,15 +1056,55 @@ export const api = {
       notes?: string;
       paidAt?: string;
     },
-  ) =>
-    requestJson<{
-      payment: DebtPaymentRecord;
-      debt: DebtRecord | null;
-      duplicate: boolean;
-    }>(`/api/debts/${debtId}/payments`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  ) => {
+    const queueLocally = () => {
+      const uid = auth.currentUser?.uid;
+      if (!uid) throw new Error('You must be signed in to record a debt payment.');
+      const res = applyOptimisticDebtPaymentToCache(uid, debtId, Number(payload.amountTzs || 0));
+      const cachedDebts = readOfflineCache<{ debts?: DebtRecord[] }>(uid, '/api/debts');
+      const debt = cachedDebts?.data?.debts?.find((d) => d.id === debtId) ?? null;
+      const now = payload.paidAt || new Date().toISOString();
+      const payment: DebtPaymentRecord = {
+        id: -Date.now(),
+        debtId,
+        customerId: res?.customerId ?? debt?.customerId ?? 0,
+        customerName: debt?.customerName ?? '',
+        debtDescription: debt?.description ?? '',
+        amountTzs: Number(payload.amountTzs || 0),
+        paymentMethod: payload.paymentMethod,
+        reference: payload.reference || '',
+        notes: payload.notes ? `${payload.notes} [Offline]` : '[Offline]',
+        paidAt: now,
+        createdAt: now,
+      };
+      enqueueOfflineAction(uid, {
+        kind: 'debt_payment',
+        path: `/api/debts/${debtId}/payments`,
+        payload,
+        summary: `Malipo ya deni ${debt?.customerName ?? `#${debtId}`}`,
+        totalTzs: Number(payload.amountTzs || 0),
+      });
+      return { payment, debt, duplicate: false, offlineQueued: true as const };
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return queueLocally();
+    }
+    try {
+      return await requestJson<{
+        payment: DebtPaymentRecord;
+        debt: DebtRecord | null;
+        duplicate: boolean;
+        offlineQueued?: boolean;
+      }>(`/api/debts/${debtId}/payments`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      if (isOfflineNetworkError(err)) return queueLocally();
+      throw err;
+    }
+  },
   getCustomerDebtStatement: (customerId: number) =>
     requestJson<{ statement: CustomerDebtStatement }>(
       `/api/debts/customers/${customerId}/statement`,

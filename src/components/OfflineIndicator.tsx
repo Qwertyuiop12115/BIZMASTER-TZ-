@@ -76,11 +76,11 @@ export function OfflineIndicator({ uid }: OfflineIndicatorProps) {
               <p className="text-[11px] text-slate-300">
                 {queuedCount > 0
                   ? isSw
-                    ? `Mauzo ${queuedCount} yanasubiri intaneti ili yasawazishwe.`
-                    : `${queuedCount} queued sale(s) will sync when online.`
+                    ? `Miamala ${queuedCount} inasubiri intaneti ili isawazishwe.`
+                    : `${queuedCount} queued record(s) will sync when online.`
                   : isSw
-                    ? 'Data iliyohifadhiwa inapatikana. Mauzo mapya yatahifadhiwa.'
-                    : 'Cached data is available. New sales will be queued.'}
+                    ? 'Data iliyohifadhiwa inapatikana. Mauzo, matumizi, bidhaa na madeni mapya yatahifadhiwa.'
+                    : 'Cached data is available. New sales, expenses, items & debt payments will be queued.'}
               </p>
             </div>
           </>
@@ -91,7 +91,9 @@ export function OfflineIndicator({ uid }: OfflineIndicatorProps) {
             </div>
             <div className="min-w-0 flex-1">
               <p className="font-semibold text-white">
-                {isSw ? `Mauzo ${queuedCount} hayajasawazishwa` : `${queuedCount} pending sale(s)`}
+                {isSw
+                  ? `Miamala ${queuedCount} haijasawazishwa`
+                  : `${queuedCount} pending record(s)`}
               </p>
               <p className="text-[11px] text-slate-300">
                 {isSw ? 'Mtandao umerudi — tayari kutuma.' : 'Back online — ready to sync.'}
@@ -116,11 +118,11 @@ export function OfflineIndicator({ uid }: OfflineIndicatorProps) {
               <p className="font-semibold text-white">
                 {isSw
                   ? syncNotice.failed > 0
-                    ? `Mauzo ${syncNotice.synced} yamesawazishwa, ${syncNotice.failed} yameshindikana.`
-                    : `Mauzo ${syncNotice.synced} yamesawazishwa!`
+                    ? `Miamala ${syncNotice.synced} imesawazishwa, ${syncNotice.failed} imeshindikana.`
+                    : `Miamala ${syncNotice.synced} imesawazishwa!`
                   : syncNotice.failed > 0
                     ? `${syncNotice.synced} synced, ${syncNotice.failed} failed.`
-                    : `${syncNotice.synced} offline sale(s) synced!`}
+                    : `${syncNotice.synced} offline record(s) synced!`}
               </p>
             </div>
           </>
