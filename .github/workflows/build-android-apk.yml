@@ -163,25 +163,38 @@ jobs:
         run: |
           npx cap add android
           cp /tmp/google-services.json android/app/google-services.json
-          # Ensure Google Services Gradle plugin is applied so Default FirebaseApp always initializes
-          if ! grep -q "com.google.gms:google-services" android/build.gradle; then
-            node <<'NODE'
-            const fs = require('fs');
-            const p = 'android/build.gradle';
-            let txt = fs.readFileSync(p, 'utf8');
-            txt = txt.replace(
+          node <<'NODE'
+          const fs = require('fs');
+          const rootGradlePath = 'android/build.gradle';
+          let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
+          if (!rootGradle.includes('com.google.gms:google-services')) {
+            rootGradle = rootGradle.replace(
               /dependencies\s*\{/,
               "dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'",
             );
-            fs.writeFileSync(p, txt);
-            NODE
-          fi
+            fs.writeFileSync(rootGradlePath, rootGradle);
+            console.log('Added com.google.gms:google-services:4.4.2 to android/build.gradle');
+          } else {
+            console.log('android/build.gradle already has com.google.gms:google-services');
+          }
+          NODE
           npx cap sync android
-          # Confirm google-services plugin will actually run
-          if ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
-            echo "" >> android/app/build.gradle
-            echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
-          fi
+          node <<'NODE'
+          const fs = require('fs');
+          const appGradlePath = 'android/app/build.gradle';
+          const appGradle = fs.readFileSync(appGradlePath, 'utf8');
+          if (!appGradle.includes('com.google.gms.google-services')) {
+            fs.appendFileSync(appGradlePath, "\napply plugin: 'com.google.gms.google-services'\n");
+            console.log('Appended com.google.gms.google-services plugin to android/app/build.gradle');
+          } else {
+            console.log('android/app/build.gradle already applies com.google.gms.google-services');
+          }
+          if (!fs.existsSync('android/app/google-services.json')) {
+            console.error('::error::android/app/google-services.json haipo baada ya cap sync!');
+            process.exit(1);
+          }
+          console.log('Confirmed android/app/google-services.json is in place.');
+          NODE
 
       - name: Generate BIZMASTER TZ app icons for all Android densities
         shell: bash
