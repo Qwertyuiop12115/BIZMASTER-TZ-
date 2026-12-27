@@ -19,6 +19,8 @@ import {
 } from './schema.ts';
 import { PLAN_BY_CODE, type PlanCode } from '../shared/plans.ts';
 import { emitNotification } from './debtAndNotificationService.ts';
+import { adminAuth } from '../lib/firebase-admin.ts';
+import { getConfiguredAdminEmails } from '../middleware/auth.ts';
 
 function wrapAdminDbError(label: string, error: unknown): never {
   console.error(`Admin DB error (${label}):`, error);
@@ -35,6 +37,8 @@ export async function getAdminOverview() {
       recentUsers,
       recentBusinesses,
       pendingRequestsRows,
+      pendingPaymentsRows,
+      pendingPaymentsCountRow,
       recentPaymentsRows,
     ] = await Promise.all([
       db.select({ count: count() }).from(businesses),
@@ -78,19 +82,64 @@ export async function getAdminOverview() {
       db
         .select({
           id: subscriptionPayments.id,
+          businessId: subscriptionPayments.businessId,
           businessName: businesses.name,
+          ownerName: users.fullName,
+          ownerEmail: users.email,
           planCode: subscriptionPayments.planCode,
           amountTzs: subscriptionPayments.amountTzs,
+          provider: subscriptionPayments.provider,
+          environment: subscriptionPayments.environment,
           paymentMethod: subscriptionPayments.paymentMethod,
+          network: subscriptionPayments.network,
+          mobileNumber: subscriptionPayments.mobileNumber,
           paymentReference: subscriptionPayments.paymentReference,
+          durationMonths: subscriptionPayments.durationMonths,
           status: subscriptionPayments.status,
+          failureReason: subscriptionPayments.failureReason,
           verifiedByEmail: subscriptionPayments.verifiedByEmail,
+          notes: subscriptionPayments.notes,
+          createdAt: subscriptionPayments.createdAt,
           verifiedAt: subscriptionPayments.verifiedAt,
         })
         .from(subscriptionPayments)
         .innerJoin(businesses, eq(subscriptionPayments.businessId, businesses.id))
-        .orderBy(desc(subscriptionPayments.verifiedAt))
-        .limit(8),
+        .innerJoin(users, eq(businesses.ownerUserId, users.id))
+        .where(eq(subscriptionPayments.status, 'pending'))
+        .orderBy(desc(subscriptionPayments.createdAt), desc(subscriptionPayments.id))
+        .limit(25),
+      db
+        .select({ count: count() })
+        .from(subscriptionPayments)
+        .where(eq(subscriptionPayments.status, 'pending')),
+      db
+        .select({
+          id: subscriptionPayments.id,
+          businessId: subscriptionPayments.businessId,
+          businessName: businesses.name,
+          ownerName: users.fullName,
+          ownerEmail: users.email,
+          planCode: subscriptionPayments.planCode,
+          amountTzs: subscriptionPayments.amountTzs,
+          provider: subscriptionPayments.provider,
+          environment: subscriptionPayments.environment,
+          paymentMethod: subscriptionPayments.paymentMethod,
+          network: subscriptionPayments.network,
+          mobileNumber: subscriptionPayments.mobileNumber,
+          paymentReference: subscriptionPayments.paymentReference,
+          durationMonths: subscriptionPayments.durationMonths,
+          status: subscriptionPayments.status,
+          failureReason: subscriptionPayments.failureReason,
+          verifiedByEmail: subscriptionPayments.verifiedByEmail,
+          notes: subscriptionPayments.notes,
+          createdAt: subscriptionPayments.createdAt,
+          verifiedAt: subscriptionPayments.verifiedAt,
+        })
+        .from(subscriptionPayments)
+        .innerJoin(businesses, eq(subscriptionPayments.businessId, businesses.id))
+        .innerJoin(users, eq(businesses.ownerUserId, users.id))
+        .orderBy(desc(subscriptionPayments.createdAt), desc(subscriptionPayments.id))
+        .limit(10),
     ]);
 
     const now = Date.now();
@@ -146,6 +195,7 @@ export async function getAdminOverview() {
       activePaidSubscriptions,
       freePlanBusinesses: planCounts.free,
       pendingUpgradeRequests,
+      pendingPaymentsCount: Number(pendingPaymentsCountRow[0]?.count ?? 0),
       totalVerifiedRevenueTzs: Number(verifiedRevRow[0]?.total ?? 0),
       planBreakdown: [
         { plan: 'Free', code: 'free' as PlanCode, count: planCounts.free },
@@ -158,8 +208,14 @@ export async function getAdminOverview() {
         ...r,
         pendingRequestedAt: r.pendingRequestedAt ? r.pendingRequestedAt.toISOString() : null,
       })),
+      pendingPayments: pendingPaymentsRows.map((p) => ({
+        ...p,
+        createdAt: p.createdAt.toISOString(),
+        verifiedAt: p.verifiedAt.toISOString(),
+      })),
       recentPayments: recentPaymentsRows.map((p) => ({
         ...p,
+        createdAt: p.createdAt.toISOString(),
         verifiedAt: p.verifiedAt.toISOString(),
       })),
     };
@@ -247,12 +303,13 @@ export async function listAdminBusinesses(search?: string, planFilter?: string) 
 
 export async function listAdminUsers(search?: string) {
   try {
-    const configuredAdmin = (process.env['ADMIN_EMAIL'] ?? '').trim().toLowerCase();
+    const adminEmails = new Set(getConfiguredAdminEmails());
     const rows = await db
       .select({
         id: users.id,
         uid: users.uid,
         email: users.email,
+        phone: users.phone,
         fullName: users.fullName,
         preferredLanguage: users.preferredLanguage,
         createdAt: users.createdAt,
@@ -273,15 +330,17 @@ export async function listAdminUsers(search?: string) {
     return rows
       .map((r) => ({
         ...r,
+        phone: r.phone ?? '',
         createdAt: r.createdAt.toISOString(),
         planCode: (r.planCode ?? null) as PlanCode | null,
-        isPlatformAdmin: Boolean(configuredAdmin && r.email.trim().toLowerCase() === configuredAdmin),
+        isPlatformAdmin: adminEmails.has(r.email.trim().toLowerCase()),
       }))
       .filter((r) => {
         if (!q) return true;
         return (
           r.email.toLowerCase().includes(q) ||
           r.fullName.toLowerCase().includes(q) ||
+          (r.phone ?? '').toLowerCase().includes(q) ||
           (r.businessName ?? '').toLowerCase().includes(q)
         );
       });
@@ -424,17 +483,23 @@ export async function getAdminBusinessDetail(businessId: number) {
             id: subscriptionPayments.id,
             planCode: subscriptionPayments.planCode,
             amountTzs: subscriptionPayments.amountTzs,
+            provider: subscriptionPayments.provider,
+            environment: subscriptionPayments.environment,
             paymentMethod: subscriptionPayments.paymentMethod,
+            network: subscriptionPayments.network,
+            mobileNumber: subscriptionPayments.mobileNumber,
             paymentReference: subscriptionPayments.paymentReference,
             durationMonths: subscriptionPayments.durationMonths,
             status: subscriptionPayments.status,
+            failureReason: subscriptionPayments.failureReason,
             verifiedByEmail: subscriptionPayments.verifiedByEmail,
             notes: subscriptionPayments.notes,
+            createdAt: subscriptionPayments.createdAt,
             verifiedAt: subscriptionPayments.verifiedAt,
           })
           .from(subscriptionPayments)
           .where(eq(subscriptionPayments.businessId, businessId))
-          .orderBy(desc(subscriptionPayments.verifiedAt)),
+          .orderBy(desc(subscriptionPayments.createdAt), desc(subscriptionPayments.id)),
       ]);
 
     return {
@@ -463,6 +528,7 @@ export async function getAdminBusinessDetail(businessId: number) {
       },
       payments: paymentRows.map((p) => ({
         ...p,
+        createdAt: p.createdAt.toISOString(),
         verifiedAt: p.verifiedAt.toISOString(),
       })),
     };
@@ -480,27 +546,35 @@ export async function listAdminSubscriptionsAndPayments() {
           id: subscriptionPayments.id,
           businessId: subscriptionPayments.businessId,
           businessName: businesses.name,
+          ownerName: users.fullName,
           ownerEmail: users.email,
           planCode: subscriptionPayments.planCode,
           amountTzs: subscriptionPayments.amountTzs,
+          provider: subscriptionPayments.provider,
+          environment: subscriptionPayments.environment,
           paymentMethod: subscriptionPayments.paymentMethod,
+          network: subscriptionPayments.network,
+          mobileNumber: subscriptionPayments.mobileNumber,
           paymentReference: subscriptionPayments.paymentReference,
           durationMonths: subscriptionPayments.durationMonths,
           status: subscriptionPayments.status,
+          failureReason: subscriptionPayments.failureReason,
           verifiedByEmail: subscriptionPayments.verifiedByEmail,
           notes: subscriptionPayments.notes,
+          createdAt: subscriptionPayments.createdAt,
           verifiedAt: subscriptionPayments.verifiedAt,
         })
         .from(subscriptionPayments)
         .innerJoin(businesses, eq(subscriptionPayments.businessId, businesses.id))
         .innerJoin(users, eq(businesses.ownerUserId, users.id))
-        .orderBy(desc(subscriptionPayments.verifiedAt)),
+        .orderBy(desc(subscriptionPayments.createdAt), desc(subscriptionPayments.id)),
     ]);
 
     return {
       subscriptions: subs,
       payments: payments.map((p) => ({
         ...p,
+        createdAt: p.createdAt.toISOString(),
         verifiedAt: p.verifiedAt.toISOString(),
       })),
     };
@@ -523,6 +597,7 @@ export async function approvePendingUpgrade(input: {
         .select()
         .from(subscriptions)
         .where(eq(subscriptions.businessId, input.businessId))
+        .for('update')
         .limit(1);
       const sub = subRows[0];
       if (!sub) {
@@ -536,14 +611,18 @@ export async function approvePendingUpgrade(input: {
         };
       }
 
+      const now = new Date();
       const planDef = PLAN_BY_CODE[targetPlanCode];
-      const amountTzs = planDef.priceTzs * input.durationMonths;
+      const months = Math.min(12, Math.max(1, Math.round(input.durationMonths)));
+      const amountTzs = planDef.priceTzs * months;
       const baseTime =
-        sub.expiresAt && new Date(sub.expiresAt).getTime() > Date.now()
+        sub.expiresAt && new Date(sub.expiresAt).getTime() > now.getTime()
           ? new Date(sub.expiresAt)
-          : new Date();
+          : now;
       const nextExpiry = new Date(baseTime);
-      nextExpiry.setMonth(nextExpiry.getMonth() + input.durationMonths);
+      nextExpiry.setMonth(nextExpiry.getMonth() + months);
+
+      const cleanRef = input.paymentReference.trim();
 
       const [updatedSub] = await tx
         .update(subscriptions)
@@ -556,26 +635,76 @@ export async function approvePendingUpgrade(input: {
           pendingUpgradePlan: null,
           pendingRequestedAt: null,
           expiresAt: nextExpiry,
-          updatedAt: new Date(),
+          updatedAt: now,
         })
         .where(and(eq(subscriptions.id, sub.id), eq(subscriptions.businessId, input.businessId)))
         .returning();
 
-      const [payment] = await tx
-        .insert(subscriptionPayments)
-        .values({
-          businessId: input.businessId,
-          subscriptionId: sub.id,
-          planCode: planDef.code,
-          amountTzs,
-          paymentMethod: input.paymentMethod,
-          paymentReference: input.paymentReference.trim(),
-          durationMonths: input.durationMonths,
-          status: 'verified',
-          verifiedByEmail: input.adminEmail,
-          notes: input.notes.trim(),
-        })
-        .returning();
+      // Reuse an existing pending payment row for this business & plan/reference to avoid duplicates
+      const existingPendingRows = await tx
+        .select()
+        .from(subscriptionPayments)
+        .where(
+          and(
+            eq(subscriptionPayments.businessId, input.businessId),
+            eq(subscriptionPayments.status, 'pending'),
+          ),
+        )
+        .orderBy(desc(subscriptionPayments.createdAt), desc(subscriptionPayments.id))
+        .for('update');
+
+      const matchingPending =
+        existingPendingRows.find(
+          (p) => p.paymentReference.toUpperCase() === cleanRef.toUpperCase(),
+        ) ?? existingPendingRows.find((p) => p.planCode === planDef.code);
+
+      let payment;
+      if (matchingPending) {
+        const mergedNotes = [matchingPending.notes, input.notes.trim()]
+          .filter((s) => Boolean(s && s.trim()))
+          .join(' | ');
+        const [updatedPay] = await tx
+          .update(subscriptionPayments)
+          .set({
+            planCode: planDef.code,
+            amountTzs,
+            paymentMethod: input.paymentMethod,
+            paymentReference: cleanRef,
+            durationMonths: months,
+            status: 'verified',
+            failureReason: null,
+            verifiedByEmail: input.adminEmail,
+            notes: mergedNotes,
+            verifiedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(subscriptionPayments.id, matchingPending.id))
+          .returning();
+        payment = updatedPay;
+      } else {
+        const [insertedPay] = await tx
+          .insert(subscriptionPayments)
+          .values({
+            businessId: input.businessId,
+            subscriptionId: sub.id,
+            planCode: planDef.code,
+            amountTzs,
+            provider: 'manual',
+            environment: 'manual',
+            paymentMethod: input.paymentMethod,
+            network: input.paymentMethod === 'HaloPesa' ? 'HaloPesa' : null,
+            paymentReference: cleanRef,
+            durationMonths: months,
+            status: 'verified',
+            verifiedByEmail: input.adminEmail,
+            notes: input.notes.trim(),
+            createdAt: now,
+            updatedAt: now,
+            verifiedAt: now,
+          })
+          .returning();
+        payment = insertedPay;
+      }
 
       await emitNotification(tx, input.businessId, {
         type: 'payment_confirmed',
@@ -586,7 +715,7 @@ export async function approvePendingUpgrade(input: {
         params: {
           plan: planDef.code,
           amount: amountTzs,
-          reference: input.paymentReference.trim(),
+          reference: cleanRef,
         },
       });
 
@@ -608,6 +737,7 @@ export async function rejectPendingUpgrade(input: {
         .select()
         .from(subscriptions)
         .where(eq(subscriptions.businessId, input.businessId))
+        .for('update')
         .limit(1);
       const sub = subRows[0];
       if (!sub) {
@@ -620,37 +750,304 @@ export async function rejectPendingUpgrade(input: {
         };
       }
 
+      const now = new Date();
       const rejectedPlan = sub.pendingUpgradePlan;
+      const cleanReason =
+        input.reason.trim() ||
+        'Ombi limekataliwa bila uthibitisho wa malipo. Wasiliana WhatsApp (+255616085714) kwa msaada.';
+
       const [updatedSub] = await tx
         .update(subscriptions)
         .set({
           pendingUpgradePlan: null,
           pendingRequestedAt: null,
-          updatedAt: new Date(),
+          updatedAt: now,
         })
         .where(and(eq(subscriptions.id, sub.id), eq(subscriptions.businessId, input.businessId)))
         .returning();
 
-      const [payment] = await tx
-        .insert(subscriptionPayments)
-        .values({
-          businessId: input.businessId,
-          subscriptionId: sub.id,
-          planCode: rejectedPlan,
-          amountTzs: 0,
-          paymentMethod: 'Unverified',
-          paymentReference: '',
-          durationMonths: 0,
-          status: 'rejected',
-          verifiedByEmail: input.adminEmail,
-          notes: input.reason.trim() || 'Request rejected without verified payment.',
-        })
-        .returning();
+      const pendingRows = await tx
+        .select()
+        .from(subscriptionPayments)
+        .where(
+          and(
+            eq(subscriptionPayments.businessId, input.businessId),
+            eq(subscriptionPayments.status, 'pending'),
+          ),
+        )
+        .orderBy(desc(subscriptionPayments.createdAt), desc(subscriptionPayments.id))
+        .for('update');
+
+      let payment;
+      const matchingPending = pendingRows.find((p) => p.planCode === rejectedPlan);
+      if (matchingPending) {
+        const [updatedPay] = await tx
+          .update(subscriptionPayments)
+          .set({
+            status: 'rejected',
+            failureReason: cleanReason,
+            verifiedByEmail: input.adminEmail,
+            notes: cleanReason,
+            verifiedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(subscriptionPayments.id, matchingPending.id))
+          .returning();
+        payment = updatedPay;
+      } else {
+        const [insertedPay] = await tx
+          .insert(subscriptionPayments)
+          .values({
+            businessId: input.businessId,
+            subscriptionId: sub.id,
+            planCode: rejectedPlan,
+            amountTzs: 0,
+            provider: 'manual',
+            environment: 'manual',
+            paymentMethod: 'Unverified',
+            paymentReference: '',
+            durationMonths: 0,
+            status: 'rejected',
+            failureReason: cleanReason,
+            verifiedByEmail: input.adminEmail,
+            notes: cleanReason,
+            createdAt: now,
+            updatedAt: now,
+            verifiedAt: now,
+          })
+          .returning();
+        payment = insertedPay;
+      }
+
+      await emitNotification(tx, input.businessId, {
+        type: 'subscription_payment_rejected',
+        severity: 'warning',
+        dedupKey: `sub_pay_rej:${payment.id}`,
+        titleKey: 'subPaymentRejectedTitle',
+        messageKey: 'subPaymentRejectedMsg',
+        params: {
+          plan: rejectedPlan,
+          reference: payment.paymentReference || 'N/A',
+          reason: cleanReason,
+        },
+      });
 
       return { status: 200 as const, subscription: updatedSub, payment };
     });
   } catch (error) {
     wrapAdminDbError('rejectPendingUpgrade', error);
+  }
+}
+
+export async function verifyPendingPayment(input: {
+  paymentId: number;
+  adminEmail: string;
+  notes?: string;
+}) {
+  try {
+    return await db.transaction(async (tx) => {
+      const [payRow] = await tx
+        .select()
+        .from(subscriptionPayments)
+        .where(eq(subscriptionPayments.id, input.paymentId))
+        .for('update')
+        .limit(1);
+
+      if (!payRow) {
+        return { error: 'Ombi la malipo halijapatikana.', status: 404 as const };
+      }
+      if (payRow.status === 'verified') {
+        return {
+          error: 'Malipo haya tayari yamethibitishwa.',
+          status: 409 as const,
+        };
+      }
+
+      const planCode = payRow.planCode as PlanCode;
+      if (!(planCode in PLAN_BY_CODE) || planCode === 'free') {
+        return {
+          error: 'Mpango kwenye ombi hili si sahihi.',
+          status: 400 as const,
+        };
+      }
+
+      const [sub] = await tx
+        .select()
+        .from(subscriptions)
+        .where(eq(subscriptions.id, payRow.subscriptionId))
+        .for('update')
+        .limit(1);
+
+      if (!sub) {
+        return { error: 'Rekodi ya usajili haijapatikana kwa biashara hii.', status: 404 as const };
+      }
+
+      const now = new Date();
+      const planDef = PLAN_BY_CODE[planCode];
+      const months = Math.min(12, Math.max(1, Math.round(payRow.durationMonths || 1)));
+      const authoritativeAmountTzs = Math.round(planDef.priceTzs * months);
+      const baseTime =
+        sub.expiresAt && new Date(sub.expiresAt).getTime() > now.getTime()
+          ? new Date(sub.expiresAt)
+          : now;
+      const nextExpiry = new Date(baseTime);
+      nextExpiry.setMonth(nextExpiry.getMonth() + months);
+
+      const mergedNotes = [payRow.notes, (input.notes ?? '').trim()]
+        .filter((s) => Boolean(s && s.trim()))
+        .join(' | ');
+
+      const [updatedPayment] = await tx
+        .update(subscriptionPayments)
+        .set({
+          amountTzs: authoritativeAmountTzs,
+          durationMonths: months,
+          status: 'verified',
+          failureReason: null,
+          verifiedByEmail: input.adminEmail,
+          notes: mergedNotes,
+          verifiedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(subscriptionPayments.id, payRow.id))
+        .returning();
+
+      const [updatedSub] = await tx
+        .update(subscriptions)
+        .set({
+          planCode: planDef.code,
+          status: 'active',
+          priceTzs: planDef.priceTzs,
+          productLimit: planDef.productLimit,
+          userLimit: planDef.userLimit,
+          pendingUpgradePlan: null,
+          pendingRequestedAt: null,
+          expiresAt: nextExpiry,
+          updatedAt: now,
+        })
+        .where(eq(subscriptions.id, sub.id))
+        .returning();
+
+      await emitNotification(tx, payRow.businessId, {
+        type: 'payment_confirmed',
+        severity: 'success',
+        dedupKey: `sub_pay:${payRow.id}`,
+        titleKey: 'subPaymentTitle',
+        messageKey: 'subPaymentMsg',
+        params: {
+          plan: planDef.code,
+          amount: authoritativeAmountTzs,
+          reference: payRow.paymentReference || String(payRow.id),
+        },
+      });
+
+      return { status: 200 as const, subscription: updatedSub, payment: updatedPayment };
+    });
+  } catch (error) {
+    wrapAdminDbError('verifyPendingPayment', error);
+  }
+}
+
+export async function rejectPendingPayment(input: {
+  paymentId: number;
+  adminEmail: string;
+  reason?: string;
+}) {
+  try {
+    return await db.transaction(async (tx) => {
+      const [payRow] = await tx
+        .select()
+        .from(subscriptionPayments)
+        .where(eq(subscriptionPayments.id, input.paymentId))
+        .for('update')
+        .limit(1);
+
+      if (!payRow) {
+        return { error: 'Ombi la malipo halijapatikana.', status: 404 as const };
+      }
+      if (payRow.status === 'verified') {
+        return {
+          error: 'Huwezi kukataa malipo ambayo tayari yamethibitishwa.',
+          status: 400 as const,
+        };
+      }
+      if (payRow.status === 'rejected') {
+        return {
+          error: 'Malipo haya tayari yamekataliwa.',
+          status: 409 as const,
+        };
+      }
+
+      const now = new Date();
+      const cleanReason =
+        (input.reason ?? '').trim() ||
+        'Malipo hayajathibitishwa. Tafadhali hakiki kumbukumbu ya SMS au wasiliana WhatsApp (+255616085714).';
+
+      const [updatedPayment] = await tx
+        .update(subscriptionPayments)
+        .set({
+          status: 'rejected',
+          failureReason: cleanReason,
+          notes: cleanReason,
+          verifiedByEmail: input.adminEmail,
+          verifiedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(subscriptionPayments.id, payRow.id))
+        .returning();
+
+      // Clear pendingUpgradePlan on subscription only if no other pending payments exist for this business
+      const [sub] = await tx
+        .select()
+        .from(subscriptions)
+        .where(eq(subscriptions.id, payRow.subscriptionId))
+        .for('update')
+        .limit(1);
+
+      let updatedSub = sub;
+      if (sub && sub.pendingUpgradePlan === payRow.planCode) {
+        const otherPending = await tx
+          .select({ id: subscriptionPayments.id })
+          .from(subscriptionPayments)
+          .where(
+            and(
+              eq(subscriptionPayments.businessId, payRow.businessId),
+              eq(subscriptionPayments.status, 'pending'),
+            ),
+          )
+          .limit(1);
+
+        if (otherPending.length === 0) {
+          const [cleared] = await tx
+            .update(subscriptions)
+            .set({
+              pendingUpgradePlan: null,
+              pendingRequestedAt: null,
+              updatedAt: now,
+            })
+            .where(eq(subscriptions.id, sub.id))
+            .returning();
+          updatedSub = cleared;
+        }
+      }
+
+      await emitNotification(tx, payRow.businessId, {
+        type: 'subscription_payment_rejected',
+        severity: 'warning',
+        dedupKey: `sub_pay_rej:${payRow.id}`,
+        titleKey: 'subPaymentRejectedTitle',
+        messageKey: 'subPaymentRejectedMsg',
+        params: {
+          plan: payRow.planCode,
+          reference: payRow.paymentReference || String(payRow.id),
+          reason: cleanReason,
+        },
+      });
+
+      return { status: 200 as const, subscription: updatedSub, payment: updatedPayment };
+    });
+  } catch (error) {
+    wrapAdminDbError('rejectPendingPayment', error);
   }
 }
 
@@ -829,3 +1226,326 @@ export async function deleteAdminBroadcast(dedupKey: string) {
     wrapAdminDbError('deleteAdminBroadcast', error);
   }
 }
+
+// --- Full Admin Control: Business, Subscription, User & Firebase Auth Management ---
+
+export async function updateAdminBusiness(
+  businessId: number,
+  input: { name: string; category: string; phone: string; location: string },
+) {
+  try {
+    const [updated] = await db
+      .update(businesses)
+      .set({
+        name: input.name.trim(),
+        category: input.category.trim(),
+        phone: input.phone.trim(),
+        location: input.location.trim(),
+        updatedAt: new Date(),
+      })
+      .where(eq(businesses.id, businessId))
+      .returning();
+
+    if (!updated) {
+      return { ok: false as const, status: 404 as const, error: 'Biashara haijapatikana.' };
+    }
+    return { ok: true as const, business: updated };
+  } catch (error) {
+    wrapAdminDbError('updateAdminBusiness', error);
+  }
+}
+
+export async function deleteAdminBusiness(businessId: number) {
+  try {
+    const [deleted] = await db
+      .delete(businesses)
+      .where(eq(businesses.id, businessId))
+      .returning({ id: businesses.id, name: businesses.name });
+    if (!deleted) {
+      return { ok: false as const, status: 404 as const, error: 'Biashara haijapatikana.' };
+    }
+    return { ok: true as const, deleted };
+  } catch (error) {
+    wrapAdminDbError('deleteAdminBusiness', error);
+  }
+}
+
+export async function updateAdminBusinessSubscription(
+  businessId: number,
+  input: {
+    planCode: PlanCode;
+    status: 'active' | 'suspended' | 'expired';
+    durationMonths: number; // 0 = no expiry / keep, 1..24 = extend from max(now, expiresAt)
+    clearPending?: boolean;
+    notes?: string;
+    adminEmail: string;
+  },
+) {
+  try {
+    return await db.transaction(async (tx) => {
+      const [sub] = await tx
+        .select()
+        .from(subscriptions)
+        .where(eq(subscriptions.businessId, businessId))
+        .for('update')
+        .limit(1);
+
+      if (!sub) {
+        return {
+          ok: false as const,
+          status: 404 as const,
+          error: 'Rekodi ya usajili haijapatikana kwa biashara hii.',
+        };
+      }
+
+      const planDef = PLAN_BY_CODE[input.planCode];
+      if (!planDef) {
+        return { ok: false as const, status: 400 as const, error: 'Mpango si sahihi.' };
+      }
+
+      const now = new Date();
+      let nextExpiry: Date | null = sub.expiresAt ? new Date(sub.expiresAt) : null;
+      if (input.planCode === 'free') {
+        nextExpiry = null;
+      } else if (input.durationMonths > 0) {
+        const base =
+          sub.expiresAt && new Date(sub.expiresAt).getTime() > now.getTime()
+            ? new Date(sub.expiresAt)
+            : now;
+        nextExpiry = new Date(base);
+        nextExpiry.setMonth(nextExpiry.getMonth() + Math.min(24, Math.round(input.durationMonths)));
+      }
+
+      const [updatedSub] = await tx
+        .update(subscriptions)
+        .set({
+          planCode: planDef.code,
+          status: input.status,
+          priceTzs: planDef.priceTzs,
+          productLimit: planDef.productLimit,
+          userLimit: planDef.userLimit,
+          pendingUpgradePlan: input.clearPending ? null : sub.pendingUpgradePlan,
+          pendingRequestedAt: input.clearPending ? null : sub.pendingRequestedAt,
+          expiresAt: nextExpiry,
+          updatedAt: now,
+        })
+        .where(eq(subscriptions.id, sub.id))
+        .returning();
+
+      if (input.clearPending && input.planCode !== 'free' && input.status === 'active') {
+        const [pendingPay] = await tx
+          .select()
+          .from(subscriptionPayments)
+          .where(
+            and(
+              eq(subscriptionPayments.businessId, businessId),
+              eq(subscriptionPayments.status, 'pending'),
+            ),
+          )
+          .orderBy(desc(subscriptionPayments.createdAt), desc(subscriptionPayments.id))
+          .limit(1);
+
+        if (pendingPay) {
+          await tx
+            .update(subscriptionPayments)
+            .set({
+              status: 'verified',
+              verifiedByEmail: input.adminEmail,
+              verifiedAt: now,
+              updatedAt: now,
+              notes: [pendingPay.notes, (input.notes ?? '').trim() || 'Imethibitishwa na Admin']
+                .filter(Boolean)
+                .join(' | '),
+            })
+            .where(eq(subscriptionPayments.id, pendingPay.id));
+        }
+      }
+
+      await emitNotification(tx, businessId, {
+        type: 'payment_confirmed',
+        severity: input.status === 'active' ? 'success' : 'warning',
+        dedupKey: `admin_sub:${sub.id}:${now.getTime()}`,
+        titleKey: 'subPaymentTitle',
+        messageKey: 'subPaymentMsg',
+        params: {
+          plan: planDef.code,
+          amount: planDef.priceTzs * Math.max(1, input.durationMonths || 1),
+          reference: (input.notes ?? '').trim() || `ADMIN-${input.status.toUpperCase()}`,
+        },
+      });
+
+      return { ok: true as const, status: 200 as const, subscription: updatedSub };
+    });
+  } catch (error) {
+    wrapAdminDbError('updateAdminBusinessSubscription', error);
+  }
+}
+
+export async function updateAdminUser(
+  userId: number,
+  input: { fullName: string; phone: string; preferredLanguage: 'sw' | 'en' },
+) {
+  try {
+    const cleanPhone = input.phone.trim();
+    const digits = cleanPhone.replace(/\D+/g, '');
+    let phoneNormalized: string | null = null;
+    if (digits.length >= 9) {
+      if (digits.startsWith('255') && digits.length >= 12) phoneNormalized = digits;
+      else if (digits.startsWith('0') && digits.length === 10) phoneNormalized = `255${digits.slice(1)}`;
+      else if (digits.length === 9) phoneNormalized = `255${digits}`;
+      else phoneNormalized = digits;
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set({
+        fullName: input.fullName.trim(),
+        phone: cleanPhone,
+        phoneNormalized,
+        preferredLanguage: input.preferredLanguage,
+      })
+      .where(eq(users.id, userId))
+      .returning();
+
+    if (!updated) {
+      return { ok: false as const, status: 404 as const, error: 'Mtumiaji hajapatikana.' };
+    }
+    return { ok: true as const, user: updated };
+  } catch (error) {
+    wrapAdminDbError('updateAdminUser', error);
+  }
+}
+
+export async function deleteAdminUser(userId: number, currentAdminEmail: string) {
+  try {
+    const [target] = await db
+      .select({ id: users.id, email: users.email, uid: users.uid })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    if (!target) {
+      return { ok: false as const, status: 404 as const, error: 'Mtumiaji hajapatikana.' };
+    }
+    if (target.email.trim().toLowerCase() === currentAdminEmail.trim().toLowerCase()) {
+      return {
+        ok: false as const,
+        status: 400 as const,
+        error: 'Huwezi kufuta akaunti yako mwenyewe ya Admin.',
+      };
+    }
+
+    const [deleted] = await db
+      .delete(users)
+      .where(eq(users.id, userId))
+      .returning({ id: users.id, email: users.email });
+
+    return { ok: true as const, deleted };
+  } catch (error) {
+    wrapAdminDbError('deleteAdminUser', error);
+  }
+}
+
+export async function listAdminAuthUsers() {
+  try {
+    const adminEmails = new Set(getConfiguredAdminEmails());
+    const [authPage, dbUsers] = await Promise.all([
+      adminAuth.listUsers(1000),
+      db
+        .select({
+          id: users.id,
+          uid: users.uid,
+          email: users.email,
+          phone: users.phone,
+          fullName: users.fullName,
+        })
+        .from(users),
+    ]);
+
+    const dbByUid = new Map(dbUsers.map((u) => [u.uid, u]));
+    const dbByEmail = new Map(dbUsers.map((u) => [u.email.trim().toLowerCase(), u]));
+
+    const items = authPage.users.map((u) => {
+      const email = (u.email ?? '').trim();
+      const dbMatch = dbByUid.get(u.uid) ?? (email ? dbByEmail.get(email.toLowerCase()) : undefined);
+      return {
+        uid: u.uid,
+        email,
+        displayName: u.displayName ?? dbMatch?.fullName ?? '',
+        phoneNumber: u.phoneNumber ?? dbMatch?.phone ?? '',
+        emailVerified: Boolean(u.emailVerified),
+        disabled: Boolean(u.disabled),
+        createdAt: u.metadata.creationTime ? new Date(u.metadata.creationTime).toISOString() : null,
+        lastSignInAt: u.metadata.lastSignInTime
+          ? new Date(u.metadata.lastSignInTime).toISOString()
+          : null,
+        inDatabase: Boolean(dbMatch),
+        dbUserId: dbMatch?.id ?? null,
+        isPlatformAdmin: Boolean(email && adminEmails.has(email.toLowerCase())),
+      };
+    });
+
+    items.sort((a, b) => {
+      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return tb - ta;
+    });
+
+    return items;
+  } catch (error) {
+    wrapAdminDbError('listAdminAuthUsers', error);
+  }
+}
+
+export async function syncAdminAuthUsersToDb() {
+  try {
+    const authPage = await adminAuth.listUsers(1000);
+    let importedCount = 0;
+
+    for (const u of authPage.users) {
+      const email = (u.email ?? '').trim().toLowerCase();
+      if (!email) continue;
+      const inserted = await db
+        .insert(users)
+        .values({
+          uid: u.uid,
+          email,
+          phone: (u.phoneNumber ?? '').trim(),
+          fullName: (u.displayName ?? '').trim(),
+          preferredLanguage: 'sw',
+        })
+        .onConflictDoNothing({ target: users.uid })
+        .returning({ id: users.id });
+      if (inserted.length > 0) importedCount += 1;
+    }
+
+    return {
+      ok: true as const,
+      importedCount,
+      totalAuthUsers: authPage.users.length,
+    };
+  } catch (error) {
+    wrapAdminDbError('syncAdminAuthUsersToDb', error);
+  }
+}
+
+export async function setAdminAuthUserDisabled(
+  uid: string,
+  disabled: boolean,
+  currentAdminUid: string,
+) {
+  try {
+    if (uid === currentAdminUid && disabled) {
+      return {
+        ok: false as const,
+        status: 400 as const,
+        error: 'Huwezi kusimamisha akaunti yako mwenyewe ya Admin.',
+      };
+    }
+    const updated = await adminAuth.updateUser(uid, { disabled });
+    return { ok: true as const, uid: updated.uid, disabled: updated.disabled };
+  } catch (error) {
+    wrapAdminDbError('setAdminAuthUserDisabled', error);
+  }
+}
+

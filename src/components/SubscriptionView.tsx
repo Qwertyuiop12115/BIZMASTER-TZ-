@@ -472,22 +472,44 @@ export function SubscriptionView({
                         : `Pay for ${formatPlanShortName(plan.code)}`}
                   </button>
 
-                  {!isCurrent && (
+                  {!isCurrent && isPending && (
+                    <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-snug text-amber-950">
+                      <p>
+                        {isSw
+                          ? 'Ombi limehifadhiwa. Ili msimamizi athibitishe haraka, bonyeza "Lipia" juu na uweke kumbukumbu ya SMS ya HaloPesa.'
+                          : 'Request saved. To verify faster, tap "Pay" above and submit your HaloPesa SMS reference.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void handleRequestUpgrade(null)}
+                        disabled={busyPlan !== null}
+                        className="font-semibold text-red-700 hover:underline disabled:opacity-60"
+                      >
+                        {busyPlan === 'cancel'
+                          ? isSw
+                            ? 'Inaghairi...'
+                            : 'Cancelling...'
+                          : isSw
+                            ? 'Ghairi ombi'
+                            : 'Cancel request'}
+                      </button>
+                    </div>
+                  )}
+
+                  {!isCurrent && !isPending && (
                     <button
                       type="button"
                       onClick={() =>
                         void handleRequestUpgrade(plan.code as 'basic' | 'standard' | 'premium')
                       }
-                      disabled={busyPlan !== null || isPending}
+                      disabled={busyPlan !== null}
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-60"
                     >
                       {busyPlan === plan.code
                         ? t.common.savingRequest
-                        : isPending
-                          ? t.subscription.upgradeRequestedBtn
-                          : isSw
-                            ? 'Hifadhi ombi kwa msimamizi'
-                            : 'Save request for admin'}
+                        : isSw
+                          ? 'Omba bila kumbukumbu ya malipo'
+                          : 'Request without payment ref'}
                     </button>
                   )}
                 </div>

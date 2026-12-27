@@ -282,6 +282,18 @@ export function AppShell({
             >
               <MessageCircle className="h-4 w-4" />
             </a>
+            {!isCashier && isAdmin && onOpenAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                title={t.nav.adminDashboard}
+                aria-label={t.nav.adminDashboard}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-emerald-300 bg-[#051328] px-2.5 text-xs font-semibold text-[#84CC16] transition-colors hover:bg-[#0B1F3A] whitespace-nowrap"
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                <span className="hidden sm:inline">Admin</span>
+              </button>
+            )}
             <NotificationBell />
             <LanguageSelector compact />
             {!isCashier && (

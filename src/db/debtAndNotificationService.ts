@@ -19,6 +19,7 @@ export type NotificationType =
   | 'subscription_expiry'
   | 'sale_recorded'
   | 'payment_confirmed'
+  | 'subscription_payment_rejected'
   | 'admin_broadcast';
 export type NotificationSeverity = 'info' | 'warning' | 'danger' | 'success';
 

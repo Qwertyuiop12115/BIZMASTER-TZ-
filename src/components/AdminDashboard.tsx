@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
+  Ban,
   BarChart3,
   Building2,
   CheckCircle2,
@@ -12,10 +13,14 @@ import {
   LogOut,
   Megaphone,
   Menu,
+  Pencil,
   RefreshCw,
   Search,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
+  Trash2,
+  UserCheck,
   Users,
   X,
   XCircle,
@@ -31,6 +36,7 @@ import {
 } from 'recharts';
 import {
   adminApi,
+  type AdminAuthUserRow,
   type AdminBroadcastRecord,
   type AdminBusinessDetailPayload,
   type AdminBusinessRow,
@@ -41,13 +47,30 @@ import {
   type AdminUserRow,
 } from '../lib/adminApi';
 import { useI18n } from '../lib/i18nContext';
-import { formatTZS, PAYMENT_METHODS, PLAN_BY_CODE, type PlanCode } from '../shared/plans';
+import {
+  BUSINESS_CATEGORIES,
+  formatTZS,
+  PAYMENT_METHODS,
+  PLAN_BY_CODE,
+  SUBSCRIPTION_PLANS,
+  type PlanCode,
+} from '../shared/plans';
 import { LanguageSelector } from './LanguageSelector';
 import { BizmasterLogo } from './Logo';
 import { TutorialsView } from './TutorialsView';
 import { AdminBroadcastView } from './AdminBroadcastView';
+import { WhatsAppIcon } from './WhatsAppIcon';
 import type { NavSection } from './AppShell';
 import { AlertBanner, inputClass, labelClass, Modal, TableSkeleton } from './UiPrimitives';
+
+function toWhatsAppDigits(rawPhone: string | null | undefined): string {
+  const digits = String(rawPhone ?? '').replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('255') && digits.length >= 11) return digits;
+  if (digits.startsWith('0') && digits.length >= 9) return `255${digits.slice(1)}`;
+  if (digits.length === 9) return `255${digits}`;
+  return digits;
+}
 
 type AdminTab =
   | 'overview'
@@ -160,13 +183,78 @@ export function AdminDashboard({
   const [rejectReason, setRejectReason] = useState('');
   const [rejecting, setRejecting] = useState(false);
 
+  // Individual payment verify / reject modal state (HaloPesa & pending rows)
+  const [verifyPaymentTarget, setVerifyPaymentTarget] = useState<AdminPaymentRecord | null>(null);
+  const [verifyPaymentNotes, setVerifyPaymentNotes] = useState('');
+  const [verifyPaymentConfirmed, setVerifyPaymentConfirmed] = useState(false);
+  const [verifyingPayment, setVerifyingPayment] = useState(false);
+
+  const [rejectPaymentTarget, setRejectPaymentTarget] = useState<AdminPaymentRecord | null>(null);
+  const [rejectPaymentReason, setRejectPaymentReason] = useState('');
+  const [rejectingPayment, setRejectingPayment] = useState(false);
+
+  // Firebase Auth users state
+  const [userSubTab, setUserSubTab] = useState<'db' | 'auth'>('db');
+  const [authUsers, setAuthUsers] = useState<AdminAuthUserRow[]>([]);
+  const [authUsersError, setAuthUsersError] = useState<string | null>(null);
+  const [syncingAuthUsers, setSyncingAuthUsers] = useState(false);
+  const [togglingAuthUid, setTogglingAuthUid] = useState<string | null>(null);
+
+  // Edit business modal state
+  const [editBizTarget, setEditBizTarget] = useState<AdminBusinessRow | null>(null);
+  const [editBizForm, setEditBizForm] = useState({
+    name: '',
+    category: BUSINESS_CATEGORIES[0] as string,
+    phone: '',
+    location: '',
+  });
+  const [savingBiz, setSavingBiz] = useState(false);
+
+  // Manage subscription modal state
+  const [manageSubTarget, setManageSubTarget] = useState<AdminBusinessRow | null>(null);
+  const [manageSubForm, setManageSubForm] = useState<{
+    planCode: PlanCode;
+    status: 'active' | 'suspended' | 'expired';
+    durationMonths: number;
+    clearPending: boolean;
+    notes: string;
+  }>({
+    planCode: 'free',
+    status: 'active',
+    durationMonths: 1,
+    clearPending: true,
+    notes: '',
+  });
+  const [savingSub, setSavingSub] = useState(false);
+
+  // Delete business modal state
+  const [deleteBizTarget, setDeleteBizTarget] = useState<AdminBusinessRow | null>(null);
+  const [deletingBiz, setDeletingBiz] = useState(false);
+
+  // Edit user modal state
+  const [editUserTarget, setEditUserTarget] = useState<AdminUserRow | null>(null);
+  const [editUserForm, setEditUserForm] = useState<{
+    fullName: string;
+    phone: string;
+    preferredLanguage: 'sw' | 'en';
+  }>({
+    fullName: '',
+    phone: '',
+    preferredLanguage: 'sw',
+  });
+  const [savingUser, setSavingUser] = useState(false);
+
+  // Delete user modal state
+  const [deleteUserTarget, setDeleteUserTarget] = useState<AdminUserRow | null>(null);
+  const [deletingUser, setDeletingUser] = useState(false);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
     setAccessDenied(null);
     setAccessDeniedCode(null);
     try {
-      const [ov, bizRes, userRes, subRes, repRes, setRes, bcRes] = await Promise.all([
+      const [ov, bizRes, userRes, subRes, repRes, setRes, bcRes, authRes] = await Promise.all([
         adminApi.getOverview(),
         adminApi.getBusinesses(),
         adminApi.getUsers(),
@@ -174,6 +262,12 @@ export function AdminDashboard({
         adminApi.getReports(),
         adminApi.getSettings(),
         adminApi.getBroadcasts(),
+        adminApi.getAuthUsers().catch((authErr: unknown) => {
+          setAuthUsersError(
+            authErr instanceof Error ? authErr.message : 'Unable to load Firebase Auth accounts.',
+          );
+          return null;
+        }),
       ]);
       setOverviewData(ov);
       setBusinesses(bizRes.businesses);
@@ -183,6 +277,10 @@ export function AdminDashboard({
       setPlatformMetrics(repRes.platformMetrics);
       setSettingsData(setRes);
       setBroadcasts(bcRes.broadcasts);
+      if (authRes) {
+        setAuthUsers(authRes.authUsers);
+        setAuthUsersError(null);
+      }
     } catch (err) {
       const typedErr = err as { status?: number; code?: string };
       const status = typedErr?.status;
@@ -249,14 +347,41 @@ export function AdminDashboard({
       (u) =>
         u.email.toLowerCase().includes(q) ||
         u.fullName.toLowerCase().includes(q) ||
+        (u.phone ?? '').toLowerCase().includes(q) ||
         (u.businessName ?? '').toLowerCase().includes(q),
     );
   }, [users, userSearch]);
+
+  const filteredAuthUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return authUsers;
+    return authUsers.filter(
+      (u) =>
+        u.email.toLowerCase().includes(q) ||
+        u.displayName.toLowerCase().includes(q) ||
+        u.phoneNumber.toLowerCase().includes(q) ||
+        u.uid.toLowerCase().includes(q),
+    );
+  }, [authUsers, userSearch]);
+
+  const pendingPayments = useMemo(
+    () => payments.filter((p) => p.status === 'pending'),
+    [payments],
+  );
 
   const pendingUpgrades = useMemo(
     () => subscriptions.filter((s) => s.pendingUpgradePlan !== null),
     [subscriptions],
   );
+
+  const pendingUpgradesWithoutPayment = useMemo(() => {
+    const bizIdsWithPendingPay = new Set(
+      pendingPayments.map((p) => p.businessId).filter((id): id is number => typeof id === 'number'),
+    );
+    return pendingUpgrades.filter((s) => !bizIdsWithPendingPay.has(s.id));
+  }, [pendingPayments, pendingUpgrades]);
+
+  const totalPendingReviewCount = pendingPayments.length + pendingUpgradesWithoutPayment.length;
 
   const filteredSubscriptions = useMemo(() => {
     if (subPlanFilter === 'pending') return pendingUpgrades;
@@ -335,6 +460,226 @@ export function AdminDashboard({
       );
     } finally {
       setRejecting(false);
+    }
+  };
+
+  const openVerifyPayment = (payment: AdminPaymentRecord) => {
+    setVerifyPaymentTarget(payment);
+    setVerifyPaymentNotes('');
+    setVerifyPaymentConfirmed(false);
+    setModalError(null);
+  };
+
+  const openRejectPayment = (payment: AdminPaymentRecord) => {
+    setRejectPaymentTarget(payment);
+    setRejectPaymentReason('');
+    setModalError(null);
+  };
+
+  const handleVerifyPaymentSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!verifyPaymentTarget) return;
+    setModalError(null);
+    if (!verifyPaymentConfirmed) {
+      setModalError(
+        language === 'sw'
+          ? 'Tafadhali thibitisha kwanza kuwa pesa imeingia kwenye akaunti yako ya malipo.'
+          : 'Please confirm first that the payment has been received in your account.',
+      );
+      return;
+    }
+    setVerifyingPayment(true);
+    try {
+      const res = await adminApi.verifyPayment(verifyPaymentTarget.id, verifyPaymentNotes.trim());
+      setVerifyPaymentTarget(null);
+      setDetailTargetId(null);
+      setFeedback({ type: 'success', text: formatServerMessage(res.message) });
+      await loadAll();
+    } catch (err) {
+      setModalError(
+        err instanceof Error ? formatServerMessage(err.message) : t.admin.errApprove,
+      );
+    } finally {
+      setVerifyingPayment(false);
+    }
+  };
+
+  const handleRejectPaymentSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!rejectPaymentTarget) return;
+    setModalError(null);
+    setRejectingPayment(true);
+    try {
+      const res = await adminApi.rejectPayment(rejectPaymentTarget.id, rejectPaymentReason.trim());
+      setRejectPaymentTarget(null);
+      setDetailTargetId(null);
+      setRejectPaymentReason('');
+      setFeedback({ type: 'success', text: formatServerMessage(res.message) });
+      await loadAll();
+    } catch (err) {
+      setModalError(
+        err instanceof Error ? formatServerMessage(err.message) : t.admin.errReject,
+      );
+    } finally {
+      setRejectingPayment(false);
+    }
+  };
+
+  const openEditBiz = (row: AdminBusinessRow) => {
+    setEditBizTarget(row);
+    setEditBizForm({
+      name: row.name,
+      category: row.category || BUSINESS_CATEGORIES[0],
+      phone: row.phone || '',
+      location: row.location || '',
+    });
+    setModalError(null);
+  };
+
+  const handleEditBizSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editBizTarget) return;
+    setModalError(null);
+    setSavingBiz(true);
+    try {
+      const res = await adminApi.updateBusiness(editBizTarget.id, editBizForm);
+      setEditBizTarget(null);
+      setDetailTargetId(null);
+      setFeedback({ type: 'success', text: formatServerMessage(res.message) });
+      await loadAll();
+    } catch (err) {
+      setModalError(err instanceof Error ? formatServerMessage(err.message) : t.admin.errLoadConsole);
+    } finally {
+      setSavingBiz(false);
+    }
+  };
+
+  const openManageSub = (row: AdminBusinessRow) => {
+    setManageSubTarget(row);
+    setManageSubForm({
+      planCode: (row.pendingUpgradePlan || row.planCode || 'free') as PlanCode,
+      status:
+        row.subscriptionStatus === 'suspended' || row.subscriptionStatus === 'expired'
+          ? row.subscriptionStatus
+          : 'active',
+      durationMonths: row.planCode === 'free' && !row.pendingUpgradePlan ? 0 : 1,
+      clearPending: Boolean(row.pendingUpgradePlan),
+      notes: '',
+    });
+    setModalError(null);
+  };
+
+  const handleManageSubSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!manageSubTarget) return;
+    setModalError(null);
+    setSavingSub(true);
+    try {
+      const res = await adminApi.updateBusinessSubscription(manageSubTarget.id, {
+        planCode: manageSubForm.planCode,
+        status: manageSubForm.status,
+        durationMonths: manageSubForm.planCode === 'free' ? 0 : manageSubForm.durationMonths,
+        clearPending: manageSubForm.clearPending,
+        notes: manageSubForm.notes.trim(),
+      });
+      setManageSubTarget(null);
+      setDetailTargetId(null);
+      setFeedback({ type: 'success', text: formatServerMessage(res.message) });
+      await loadAll();
+    } catch (err) {
+      setModalError(err instanceof Error ? formatServerMessage(err.message) : t.admin.errApprove);
+    } finally {
+      setSavingSub(false);
+    }
+  };
+
+  const handleDeleteBizConfirm = async () => {
+    if (!deleteBizTarget) return;
+    setModalError(null);
+    setDeletingBiz(true);
+    try {
+      const res = await adminApi.deleteBusiness(deleteBizTarget.id);
+      setDeleteBizTarget(null);
+      setDetailTargetId(null);
+      setFeedback({ type: 'success', text: formatServerMessage(res.message) });
+      await loadAll();
+    } catch (err) {
+      setModalError(err instanceof Error ? formatServerMessage(err.message) : t.admin.errLoadConsole);
+    } finally {
+      setDeletingBiz(false);
+    }
+  };
+
+  const openEditUser = (u: AdminUserRow) => {
+    setEditUserTarget(u);
+    setEditUserForm({
+      fullName: u.fullName || '',
+      phone: u.phone || '',
+      preferredLanguage: u.preferredLanguage === 'en' ? 'en' : 'sw',
+    });
+    setModalError(null);
+  };
+
+  const handleEditUserSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editUserTarget) return;
+    setModalError(null);
+    setSavingUser(true);
+    try {
+      const res = await adminApi.updateUser(editUserTarget.id, editUserForm);
+      setEditUserTarget(null);
+      setFeedback({ type: 'success', text: formatServerMessage(res.message) });
+      await loadAll();
+    } catch (err) {
+      setModalError(err instanceof Error ? formatServerMessage(err.message) : t.admin.errLoadConsole);
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const handleDeleteUserConfirm = async () => {
+    if (!deleteUserTarget) return;
+    setModalError(null);
+    setDeletingUser(true);
+    try {
+      const res = await adminApi.deleteUser(deleteUserTarget.id);
+      setDeleteUserTarget(null);
+      setFeedback({ type: 'success', text: formatServerMessage(res.message) });
+      await loadAll();
+    } catch (err) {
+      setModalError(err instanceof Error ? formatServerMessage(err.message) : t.admin.errLoadConsole);
+    } finally {
+      setDeletingUser(false);
+    }
+  };
+
+  const handleSyncAuthUsers = async () => {
+    setSyncingAuthUsers(true);
+    setError(null);
+    try {
+      const res = await adminApi.syncAuthUsers();
+      setFeedback({ type: 'success', text: formatServerMessage(res.message) });
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? formatServerMessage(err.message) : t.admin.errLoadConsole);
+    } finally {
+      setSyncingAuthUsers(false);
+    }
+  };
+
+  const handleToggleAuthUserDisabled = async (u: AdminAuthUserRow) => {
+    setTogglingAuthUid(u.uid);
+    setError(null);
+    try {
+      const res = await adminApi.setAuthUserDisabled(u.uid, !u.disabled);
+      setFeedback({ type: 'success', text: formatServerMessage(res.message) });
+      setAuthUsers((prev) =>
+        prev.map((item) => (item.uid === u.uid ? { ...item, disabled: res.disabled } : item)),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? formatServerMessage(err.message) : t.admin.errLoadConsole);
+    } finally {
+      setTogglingAuthUid(null);
     }
   };
 
@@ -493,9 +838,9 @@ export function AdminDashboard({
                     <Icon className="h-4 w-4 shrink-0" />
                     {t.admin.tabs[item.id]}
                   </span>
-                  {item.id === 'subscriptions' && pendingUpgrades.length > 0 && (
-                    <span className="font-mono text-xs font-semibold tabular-nums text-amber-300">
-                      {pendingUpgrades.length}
+                  {item.id === 'subscriptions' && totalPendingReviewCount > 0 && (
+                    <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-mono text-xs font-bold tabular-nums text-amber-300">
+                      {totalPendingReviewCount}
                     </span>
                   )}
                 </button>
@@ -655,10 +1000,15 @@ export function AdminDashboard({
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-white p-5">
                       <p className="text-xs font-medium text-slate-500">
-                        {t.admin.kpiPendingUpgrades}
+                        {language === 'sw' ? 'Maombi & Malipo Yanayosubiri' : t.admin.kpiPendingUpgrades}
                       </p>
                       <p className="mt-2 font-mono text-2xl font-bold text-amber-800 tabular-nums">
-                        {overviewData.overview.pendingUpgradeRequests}
+                        {totalPendingReviewCount}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {language === 'sw'
+                          ? `Malipo ya kuthibitisha: ${pendingPayments.length}`
+                          : `Payments awaiting review: ${pendingPayments.length}`}
                       </p>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-white p-5">
@@ -744,44 +1094,122 @@ export function AdminDashboard({
                     </section>
                   </div>
 
-                  {/* Pending upgrade queue preview */}
+                  {/* Pending payments & upgrade queue preview */}
                   <section className="rounded-xl border border-slate-200 bg-white">
-                    <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-                      <h2 className="font-display text-base font-semibold text-[#0B1F3A]">
-                        {t.admin.kpiPendingUpgrades}
-                      </h2>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+                      <div>
+                        <h2 className="font-display text-base font-semibold text-[#0B1F3A]">
+                          {language === 'sw'
+                            ? `Malipo Yanayosubiri Uthibitisho (${pendingPayments.length})`
+                            : `Payments Awaiting Verification (${pendingPayments.length})`}
+                        </h2>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {language === 'sw'
+                            ? 'Kagua kumbukumbu ya SMS (HaloPesa 0616085714) kabla ya kuthibitisha.'
+                            : 'Check SMS reference (HaloPesa 0616085714) before verifying.'}
+                        </p>
+                      </div>
                       <button
                         type="button"
                         onClick={() => setTab('subscriptions')}
-                        className="text-xs font-medium text-[#047857] hover:underline whitespace-nowrap"
+                        className="text-xs font-semibold text-[#047857] hover:underline whitespace-nowrap"
                       >
                         {t.admin.manageSubscriptions}
                       </button>
                     </div>
-                    {overviewData.overview.pendingRequests.length === 0 ? (
+
+                    {pendingPayments.length === 0 && pendingUpgradesWithoutPayment.length === 0 ? (
                       <p className="px-5 py-8 text-center text-sm text-slate-500">
                         {t.admin.noPendingOverview}
                       </p>
                     ) : (
                       <ul className="divide-y divide-slate-100">
-                        {overviewData.overview.pendingRequests.map((req) => (
+                        {pendingPayments.map((p) => {
+                          const waDigits = toWhatsAppDigits(p.mobileNumber);
+                          return (
+                            <li
+                              key={`pay-${p.id}`}
+                              className="flex flex-col gap-3 px-5 py-4 text-sm sm:flex-row sm:items-center sm:justify-between"
+                            >
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-semibold text-[#0B1F3A]">{p.businessName}</p>
+                                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-900">
+                                    {formatPaymentMethod(p.paymentMethod)}
+                                  </span>
+                                  <span className="font-mono text-xs font-bold text-[#047857] tabular-nums">
+                                    {formatTZS(p.amountTzs)}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-600">
+                                  {p.ownerName || p.ownerEmail} · {formatPlanName(p.planCode)} (
+                                  {formatDurationOption(p.durationMonths ?? 1)}) ·{' '}
+                                  <span className="font-mono font-semibold text-[#0B1F3A]">
+                                    SMS: {p.paymentReference || '—'}
+                                  </span>
+                                </p>
+                                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                                  <span>{formatDate(p.createdAt || p.verifiedAt)}</span>
+                                  {p.mobileNumber && (
+                                    <span className="inline-flex items-center gap-1.5 font-mono">
+                                      {p.mobileNumber}
+                                      {waDigits && (
+                                        <a
+                                          href={`https://wa.me/${waDigits}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 rounded bg-[#16A34A]/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-[#15803D] hover:bg-[#16A34A]/20"
+                                        >
+                                          <WhatsAppIcon className="h-3 w-3" />
+                                          WhatsApp
+                                        </a>
+                                      )}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openVerifyPayment(p)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[#047857] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#065f46]"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  {language === 'sw' ? 'Thibitisha' : 'Verify'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openRejectPayment(p)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  {language === 'sw' ? 'Kataa' : 'Reject'}
+                                </button>
+                              </div>
+                            </li>
+                          );
+                        })}
+                        {pendingUpgradesWithoutPayment.map((req) => (
                           <li
-                            key={req.businessId}
+                            key={`req-${req.id}`}
                             className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-sm"
                           >
                             <div>
-                              <p className="font-medium text-[#0B1F3A]">{req.businessName}</p>
+                              <p className="font-medium text-[#0B1F3A]">{req.name}</p>
                               <p className="text-xs text-slate-500">
-                                {req.ownerName || req.ownerEmail} ·{' '}
-                                {formatPlanName(req.currentPlan)} →{' '}
+                                {req.ownerName || req.ownerEmail} · {formatPlanName(req.planCode)} →{' '}
                                 <span className="font-medium text-[#047857]">
                                   {formatPlanName(req.pendingUpgradePlan)}
                                 </span>
                               </p>
                             </div>
-                            <span className="text-xs text-slate-500">
-                              {formatDate(req.pendingRequestedAt)}
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() => openApprove(req)}
+                              className="text-xs font-semibold text-[#047857] hover:underline"
+                            >
+                              {t.admin.verifyApproveBtn}
+                            </button>
                           </li>
                         ))}
                       </ul>
@@ -891,14 +1319,47 @@ export function AdminDashboard({
                                 {formatDate(b.createdAt)}
                               </td>
                               <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => void openBusinessDetail(b.id)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-[#0B1F3A] hover:bg-slate-50"
-                                >
-                                  <Eye className="h-3.5 w-3.5" />
-                                  <span>{language === 'sw' ? 'Tazama' : 'View'}</span>
-                                </button>
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => void openBusinessDetail(b.id)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-[#0B1F3A] hover:bg-slate-50"
+                                    title={language === 'sw' ? 'Tazama' : 'View'}
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                    <span className="hidden sm:inline">{language === 'sw' ? 'Tazama' : 'View'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openManageSub(b)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-[#047857] hover:bg-emerald-100"
+                                    title={language === 'sw' ? 'Badili Mpango' : 'Manage Plan'}
+                                  >
+                                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                                    <span className="hidden md:inline">{language === 'sw' ? 'Mpango' : 'Plan'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditBiz(b)}
+                                    className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 hover:text-[#0B1F3A]"
+                                    title={language === 'sw' ? 'Hariri' : 'Edit'}
+                                    aria-label={language === 'sw' ? 'Hariri biashara' : 'Edit business'}
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setDeleteBizTarget(b);
+                                      setModalError(null);
+                                    }}
+                                    className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-700 hover:bg-red-100"
+                                    title={language === 'sw' ? 'Futa' : 'Delete'}
+                                    aria-label={language === 'sw' ? 'Futa biashara' : 'Delete business'}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))
@@ -912,96 +1373,333 @@ export function AdminDashboard({
               {/* USERS */}
               {tab === 'users' && (
                 <div className="space-y-6">
-                  <div>
-                    <h1 className="font-display text-2xl font-bold tracking-tight text-[#0B1F3A]">
-                      {t.admin.usersTitle}
-                    </h1>
-                    <p className="mt-1 text-sm text-slate-600">
-                      {tr(t.admin.usersCount, {
-                        shown: filteredUsers.length,
-                        total: users.length,
-                      })}
-                    </p>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                      <h1 className="font-display text-2xl font-bold tracking-tight text-[#0B1F3A]">
+                        {t.admin.usersTitle}
+                      </h1>
+                      <p className="mt-1 text-sm text-slate-600">
+                        {userSubTab === 'db'
+                          ? tr(t.admin.usersCount, {
+                              shown: filteredUsers.length,
+                              total: users.length,
+                            })
+                          : language === 'sw'
+                            ? `Inaonyesha akaunti ${filteredAuthUsers.length} kati ya ${authUsers.length} kwenye Firebase Auth.`
+                            : `Showing ${filteredAuthUsers.length} of ${authUsers.length} Firebase Auth accounts.`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleSyncAuthUsers()}
+                      disabled={syncingAuthUsers}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#051328] px-3.5 py-2 text-xs font-semibold text-[#84CC16] hover:bg-[#0B1F3A] disabled:opacity-60 whitespace-nowrap"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${syncingAuthUsers ? 'animate-spin' : ''}`} />
+                      {syncingAuthUsers
+                        ? language === 'sw'
+                          ? 'Inasawazisha...'
+                          : 'Syncing...'
+                        : language === 'sw'
+                          ? 'Sawazisha Kutoka Firebase'
+                          : 'Sync from Firebase Auth'}
+                    </button>
                   </div>
 
-                  <div className="relative max-w-sm">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={userSearch}
-                      onChange={(e) => setUserSearch(e.target.value)}
-                      placeholder={t.admin.usersSearch}
-                      className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm focus:border-[#047857] focus:outline-none focus:ring-2 focus:ring-[#047857]/20"
-                    />
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex w-full overflow-x-auto flex-nowrap rounded-lg border border-slate-200 bg-slate-100 p-1 sm:w-auto">
+                      <button
+                        type="button"
+                        onClick={() => setUserSubTab('db')}
+                        className={`shrink-0 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
+                          userSubTab === 'db'
+                            ? 'bg-white text-[#0B1F3A] shadow-sm'
+                            : 'text-slate-600 hover:text-[#0B1F3A]'
+                        }`}
+                      >
+                        {language === 'sw'
+                          ? `Watumiaji wa Database (${users.length})`
+                          : `Database Users (${users.length})`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUserSubTab('auth')}
+                        className={`shrink-0 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
+                          userSubTab === 'auth'
+                            ? 'bg-white text-[#0B1F3A] shadow-sm'
+                            : 'text-slate-600 hover:text-[#0B1F3A]'
+                        }`}
+                      >
+                        {language === 'sw'
+                          ? `Firebase Auth zote (${authUsers.length})`
+                          : `All Firebase Auth (${authUsers.length})`}
+                      </button>
+                    </div>
+
+                    <div className="relative w-full max-w-sm">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={userSearch}
+                        onChange={(e) => setUserSearch(e.target.value)}
+                        placeholder={t.admin.usersSearch}
+                        className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm focus:border-[#047857] focus:outline-none focus:ring-2 focus:ring-[#047857]/20"
+                      />
+                    </div>
                   </div>
 
-                  <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                    <table className="w-full text-left text-sm">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-                          <th className="px-5 py-3">{t.admin.colUser}</th>
-                          <th className="px-5 py-3">{t.admin.colAssociatedBiz}</th>
-                          <th className="px-5 py-3">{t.admin.colPlan}</th>
-                          <th className="px-5 py-3">Lang</th>
-                          <th className="px-5 py-3">{t.admin.colRegistered}</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {filteredUsers.length === 0 ? (
-                          <tr>
-                            <td colSpan={5} className="px-5 py-10 text-center text-slate-500">
-                              {t.admin.noUsersMatch}
-                            </td>
+                  {authUsersError && userSubTab === 'auth' && (
+                    <AlertBanner type="error" message={authUsersError} />
+                  )}
+
+                  {userSubTab === 'db' ? (
+                    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                      <table className="w-full text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                            <th className="px-5 py-3">{t.admin.colUser}</th>
+                            <th className="px-5 py-3">{t.common.phone}</th>
+                            <th className="px-5 py-3">{t.admin.colAssociatedBiz}</th>
+                            <th className="px-5 py-3">{t.admin.colPlan}</th>
+                            <th className="px-5 py-3">Lang</th>
+                            <th className="px-5 py-3">{t.admin.colRegistered}</th>
+                            <th className="px-5 py-3 text-right">{t.common.actions}</th>
                           </tr>
-                        ) : (
-                          filteredUsers.map((u) => (
-                            <tr key={u.id} className="hover:bg-slate-50/70">
-                              <td className="px-5 py-3.5">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <p className="font-medium text-[#0B1F3A]">
-                                    {u.fullName || t.admin.unnamedUser}
-                                  </p>
-                                  {u.isPlatformAdmin && (
-                                    <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#047857]">
-                                      <ShieldCheck className="h-3 w-3" />
-                                      Admin
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-xs text-slate-500">{u.email}</p>
-                              </td>
-                              <td className="px-5 py-3.5">
-                                {u.businessName ? (
-                                  <>
-                                    <p className="text-[#0B1F3A]">{u.businessName}</p>
-                                    <p className="text-xs text-slate-500">
-                                      {u.businessCategory
-                                        ? formatBusinessCategory(u.businessCategory)
-                                        : t.common.noData}{' '}
-                                      · {u.businessLocation}
-                                    </p>
-                                  </>
-                                ) : (
-                                  <span className="text-xs text-slate-400">
-                                    {t.admin.bizSetupPending}
-                                  </span>
-                                )}
-                              </td>
-                              <td className="px-5 py-3.5 text-xs font-medium text-[#0B1F3A]">
-                                {u.planCode ? formatPlanName(u.planCode) : t.common.noData}
-                              </td>
-                              <td className="px-5 py-3.5 font-mono text-xs uppercase text-slate-600">
-                                {u.preferredLanguage || 'sw'}
-                              </td>
-                              <td className="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap tabular-nums">
-                                {formatDate(u.createdAt)}
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {filteredUsers.length === 0 ? (
+                            <tr>
+                              <td colSpan={7} className="px-5 py-10 text-center text-slate-500">
+                                {t.admin.noUsersMatch}
                               </td>
                             </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
+                          ) : (
+                            filteredUsers.map((u) => {
+                              const waDigits = toWhatsAppDigits(u.phone || u.businessPhone);
+                              const phoneDisplay = u.phone || u.businessPhone || '';
+                              return (
+                                <tr key={u.id} className="hover:bg-slate-50/70">
+                                  <td className="px-5 py-3.5">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <p className="font-medium text-[#0B1F3A]">
+                                        {u.fullName || t.admin.unnamedUser}
+                                      </p>
+                                      {u.isPlatformAdmin && (
+                                        <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#047857]">
+                                          <ShieldCheck className="h-3 w-3" />
+                                          Admin
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-xs text-slate-500">{u.email}</p>
+                                  </td>
+                                  <td className="px-5 py-3.5 whitespace-nowrap">
+                                    {phoneDisplay ? (
+                                      <div className="inline-flex items-center gap-1.5 font-mono text-xs text-slate-700">
+                                        <span>{phoneDisplay}</span>
+                                        {waDigits && (
+                                          <a
+                                            href={`https://wa.me/${waDigits}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center text-[#16A34A] hover:text-[#15803D]"
+                                            title="WhatsApp"
+                                          >
+                                            <WhatsAppIcon className="h-3.5 w-3.5" />
+                                          </a>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <span className="text-xs text-slate-400">—</span>
+                                    )}
+                                  </td>
+                                  <td className="px-5 py-3.5">
+                                    {u.businessName ? (
+                                      <>
+                                        <p className="text-[#0B1F3A]">{u.businessName}</p>
+                                        <p className="text-xs text-slate-500">
+                                          {u.businessCategory
+                                            ? formatBusinessCategory(u.businessCategory)
+                                            : t.common.noData}{' '}
+                                          · {u.businessLocation}
+                                        </p>
+                                      </>
+                                    ) : (
+                                      <span className="text-xs text-slate-400">
+                                        {t.admin.bizSetupPending}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-5 py-3.5 text-xs font-medium text-[#0B1F3A]">
+                                    {u.planCode ? formatPlanName(u.planCode) : t.common.noData}
+                                  </td>
+                                  <td className="px-5 py-3.5 font-mono text-xs uppercase text-slate-600">
+                                    {u.preferredLanguage || 'sw'}
+                                  </td>
+                                  <td className="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                                    {formatDate(u.createdAt)}
+                                  </td>
+                                  <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditUser(u)}
+                                        className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 hover:text-[#0B1F3A]"
+                                        title={language === 'sw' ? 'Hariri' : 'Edit'}
+                                        aria-label={language === 'sw' ? 'Hariri mtumiaji' : 'Edit user'}
+                                      >
+                                        <Pencil className="h-3.5 w-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          Boolean(u.isPlatformAdmin) &&
+                                          u.email.toLowerCase() ===
+                                            (overviewData?.admin.email || '').toLowerCase()
+                                        }
+                                        onClick={() => {
+                                          setDeleteUserTarget(u);
+                                          setModalError(null);
+                                        }}
+                                        className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40"
+                                        title={language === 'sw' ? 'Futa' : 'Delete'}
+                                        aria-label={language === 'sw' ? 'Futa mtumiaji' : 'Delete user'}
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                      <table className="w-full text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                            <th className="px-5 py-3">{t.admin.colUser}</th>
+                            <th className="px-5 py-3">{t.common.phone}</th>
+                            <th className="px-5 py-3">{t.common.status}</th>
+                            <th className="px-5 py-3">{language === 'sw' ? 'Katika DB' : 'In DB'}</th>
+                            <th className="px-5 py-3">{language === 'sw' ? 'Mwisho Kuingia' : 'Last Sign-In'}</th>
+                            <th className="px-5 py-3 text-right">{t.common.actions}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {filteredAuthUsers.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="px-5 py-10 text-center text-slate-500">
+                                {language === 'sw'
+                                  ? 'Hakuna akaunti za Firebase Auth zilizopatikana.'
+                                  : 'No Firebase Auth accounts found.'}
+                              </td>
+                            </tr>
+                          ) : (
+                            filteredAuthUsers.map((u) => {
+                              const isSelf = u.uid === overviewData?.admin.uid;
+                              const waDigits = toWhatsAppDigits(u.phoneNumber);
+                              return (
+                                <tr key={u.uid} className="hover:bg-slate-50/70">
+                                  <td className="px-5 py-3.5">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <p className="font-medium text-[#0B1F3A]">
+                                        {u.displayName || t.admin.unnamedUser}
+                                      </p>
+                                      {u.isPlatformAdmin && (
+                                        <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#047857]">
+                                          <ShieldCheck className="h-3 w-3" />
+                                          Admin
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-xs text-slate-500">{u.email || u.uid}</p>
+                                  </td>
+                                  <td className="px-5 py-3.5 whitespace-nowrap">
+                                    {u.phoneNumber ? (
+                                      <div className="inline-flex items-center gap-1.5 font-mono text-xs text-slate-700">
+                                        <span>{u.phoneNumber}</span>
+                                        {waDigits && (
+                                          <a
+                                            href={`https://wa.me/${waDigits}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center text-[#16A34A] hover:text-[#15803D]"
+                                            title="WhatsApp"
+                                          >
+                                            <WhatsAppIcon className="h-3.5 w-3.5" />
+                                          </a>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <span className="text-xs text-slate-400">—</span>
+                                    )}
+                                  </td>
+                                  <td className="px-5 py-3.5 text-xs whitespace-nowrap">
+                                    {u.disabled ? (
+                                      <span className="rounded bg-red-100 px-2 py-0.5 font-semibold text-red-800">
+                                        {language === 'sw' ? 'Imesimamishwa' : 'Disabled'}
+                                      </span>
+                                    ) : (
+                                      <span className="rounded bg-emerald-50 px-2 py-0.5 font-semibold text-[#047857]">
+                                        {language === 'sw' ? 'Hai' : 'Active'}
+                                      </span>
+                                    )}
+                                    {u.emailVerified && (
+                                      <span className="ml-1.5 text-[11px] text-slate-500">
+                                        · {language === 'sw' ? 'Imethibitishwa' : 'Verified'}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-5 py-3.5 text-xs whitespace-nowrap">
+                                    {u.inDatabase ? (
+                                      <span className="font-semibold text-[#047857]">
+                                        {language === 'sw' ? 'Ndiyo' : 'Yes'}
+                                      </span>
+                                    ) : (
+                                      <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
+                                        {language === 'sw' ? 'Hapana' : 'Missing'}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                                    {u.lastSignInAt ? formatDate(u.lastSignInAt) : '—'}
+                                  </td>
+                                  <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                                    <button
+                                      type="button"
+                                      disabled={isSelf || togglingAuthUid === u.uid}
+                                      onClick={() => void handleToggleAuthUserDisabled(u)}
+                                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${
+                                        u.disabled
+                                          ? 'bg-[#047857] text-white hover:bg-[#065f46]'
+                                          : 'border border-red-200 bg-red-50 text-red-800 hover:bg-red-100'
+                                      }`}
+                                    >
+                                      {u.disabled ? (
+                                        <>
+                                          <UserCheck className="h-3.5 w-3.5" />
+                                          {language === 'sw' ? 'Washa' : 'Enable'}
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Ban className="h-3.5 w-3.5" />
+                                          {language === 'sw' ? 'Simamisha' : 'Disable'}
+                                        </>
+                                      )}
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1019,18 +1717,131 @@ export function AdminDashboard({
                     </div>
                   </div>
 
-                  {/* Pending upgrade requests */}
-                  <section className="rounded-xl border border-slate-200 bg-white">
-                    <div className="border-b border-slate-200 px-5 py-4">
-                      <h2 className="font-display text-base font-semibold text-[#0B1F3A]">
-                        {tr(t.admin.pendingQueueTitle, { count: pendingUpgrades.length })}
-                      </h2>
+                  {/* Pending HaloPesa / submitted payment verification queue */}
+                  <section className="rounded-xl border border-amber-200 bg-white">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/70 px-5 py-4">
+                      <div>
+                        <h2 className="font-display text-base font-semibold text-[#0B1F3A]">
+                          {language === 'sw'
+                            ? `Maombi ya Malipo Yanayosubiri (${pendingPayments.length})`
+                            : `Submitted Payments Awaiting Verification (${pendingPayments.length})`}
+                        </h2>
+                        <p className="mt-0.5 text-xs text-amber-900/80">
+                          {language === 'sw'
+                            ? 'Hakiki SMS ya HaloPesa (0616085714) kisha bonyeza Thibitisha kuwasha mpango wa mteja au Kataa.'
+                            : 'Check HaloPesa SMS (0616085714) then press Verify to activate the plan or Reject.'}
+                        </p>
+                      </div>
                     </div>
-                    {pendingUpgrades.length === 0 ? (
+                    {pendingPayments.length === 0 ? (
                       <p className="px-5 py-8 text-center text-sm text-slate-500">
-                        {t.admin.noPendingQueue}
+                        {language === 'sw'
+                          ? 'Hakuna malipo yanayosubiri uthibitisho kwa sasa.'
+                          : 'No submitted payments awaiting verification right now.'}
                       </p>
                     ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                          <thead>
+                            <tr className="border-b border-slate-100 bg-slate-50 text-xs font-medium text-slate-500">
+                              <th className="px-5 py-3">{t.common.date}</th>
+                              <th className="px-5 py-3">{t.admin.colBusiness}</th>
+                              <th className="px-5 py-3">{language === 'sw' ? 'Simu & Njia' : 'Phone & Method'}</th>
+                              <th className="px-5 py-3">{language === 'sw' ? 'Kumbukumbu ya SMS' : 'SMS Reference'}</th>
+                              <th className="px-5 py-3">{language === 'sw' ? 'Mpango & Muda' : 'Plan & Duration'}</th>
+                              <th className="px-5 py-3 text-right">{t.common.amountTzs}</th>
+                              <th className="px-5 py-3 text-right">{t.common.actions}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {pendingPayments.map((p) => {
+                              const waDigits = toWhatsAppDigits(p.mobileNumber);
+                              return (
+                                <tr key={p.id} className="hover:bg-amber-50/30">
+                                  <td className="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                                    {formatDate(p.createdAt || p.verifiedAt)}
+                                  </td>
+                                  <td className="px-5 py-3.5">
+                                    <p className="font-semibold text-[#0B1F3A]">{p.businessName}</p>
+                                    <p className="text-xs text-slate-500">
+                                      {p.ownerName ? `${p.ownerName} · ` : ''}
+                                      {p.ownerEmail}
+                                    </p>
+                                  </td>
+                                  <td className="px-5 py-3.5 text-xs">
+                                    <p className="font-semibold text-[#0B1F3A]">
+                                      {formatPaymentMethod(p.paymentMethod)}
+                                    </p>
+                                    {p.mobileNumber ? (
+                                      <div className="mt-0.5 flex items-center gap-1.5 font-mono text-slate-600">
+                                        <span>{p.mobileNumber}</span>
+                                        {waDigits && (
+                                          <a
+                                            href={`https://wa.me/${waDigits}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center text-[#16A34A] hover:text-[#15803D]"
+                                            title="WhatsApp"
+                                          >
+                                            <WhatsAppIcon className="h-3.5 w-3.5" />
+                                          </a>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <span className="text-slate-400">—</span>
+                                    )}
+                                  </td>
+                                  <td className="px-5 py-3.5 font-mono text-xs font-semibold text-[#0B1F3A]">
+                                    {p.paymentReference || t.common.noData}
+                                  </td>
+                                  <td className="px-5 py-3.5 text-xs whitespace-nowrap">
+                                    <span className="font-semibold text-[#047857]">
+                                      {formatPlanName(p.planCode)}
+                                    </span>
+                                    <p className="text-slate-500">
+                                      {formatDurationOption(p.durationMonths ?? 1)}
+                                    </p>
+                                  </td>
+                                  <td className="px-5 py-3.5 text-right font-mono font-bold text-[#0B1F3A] whitespace-nowrap tabular-nums">
+                                    {formatTZS(p.amountTzs)}
+                                  </td>
+                                  <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                                    <div className="inline-flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => openVerifyPayment(p)}
+                                        className="inline-flex items-center gap-1 rounded-lg bg-[#047857] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#065f46]"
+                                      >
+                                        <CheckCircle2 className="h-3.5 w-3.5" />
+                                        {language === 'sw' ? 'Thibitisha' : 'Verify'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => openRejectPayment(p)}
+                                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
+                                      >
+                                        <XCircle className="h-3.5 w-3.5" />
+                                        {language === 'sw' ? 'Kataa' : 'Reject'}
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Pending upgrade requests without a submitted payment row */}
+                  {pendingUpgradesWithoutPayment.length > 0 && (
+                    <section className="rounded-xl border border-slate-200 bg-white">
+                      <div className="border-b border-slate-200 px-5 py-4">
+                        <h2 className="font-display text-base font-semibold text-[#0B1F3A]">
+                          {tr(t.admin.pendingQueueTitle, { count: pendingUpgradesWithoutPayment.length })}
+                        </h2>
+                      </div>
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-sm">
                           <thead>
@@ -1042,7 +1853,7 @@ export function AdminDashboard({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
-                            {pendingUpgrades.map((row) => (
+                            {pendingUpgradesWithoutPayment.map((row) => (
                               <tr key={row.id}>
                                 <td className="px-5 py-3.5">
                                   <p className="font-medium text-[#0B1F3A]">{row.name}</p>
@@ -1088,8 +1899,8 @@ export function AdminDashboard({
                           </tbody>
                         </table>
                       </div>
-                    )}
-                  </section>
+                    </section>
+                  )}
 
                   {/* Filter tabs + all subscribers */}
                   <section className="rounded-xl border border-slate-200 bg-white">
@@ -1099,7 +1910,7 @@ export function AdminDashboard({
                           count: filteredSubscriptions.length,
                         })}
                       </h2>
-                      <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1">
+                      <div className="flex w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-lg border border-slate-200 bg-slate-100 p-1 sm:w-auto">
                         {(['all', 'free', 'basic', 'standard', 'premium', 'pending'] as const).map(
                           (code) => {
                             const label =
@@ -1113,7 +1924,7 @@ export function AdminDashboard({
                                 key={code}
                                 type="button"
                                 onClick={() => setSubPlanFilter(code)}
-                                className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                                className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium ${
                                   subPlanFilter === code
                                     ? 'bg-white text-[#0B1F3A] shadow-sm'
                                     : 'text-slate-600 hover:text-[#0B1F3A]'
@@ -1136,32 +1947,68 @@ export function AdminDashboard({
                             <th className="px-5 py-3">{t.admin.colMonthlyPrice}</th>
                             <th className="px-5 py-3">{t.admin.colStarted}</th>
                             <th className="px-5 py-3">{t.admin.colExpires}</th>
+                            <th className="px-5 py-3 text-right">{t.common.actions}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {filteredSubscriptions.map((s) => (
-                            <tr key={s.id}>
-                              <td className="px-5 py-3.5">
-                                <p className="font-medium text-[#0B1F3A]">{s.name}</p>
-                                <p className="text-xs text-slate-500">{s.ownerEmail}</p>
-                              </td>
-                              <td className="px-5 py-3.5 font-medium text-[#0B1F3A]">
-                                {formatPlanName(s.planCode)}
-                              </td>
-                              <td className="px-5 py-3.5 text-xs text-[#047857]">
-                                {formatSubStatus(s.subscriptionStatus)}
-                              </td>
-                              <td className="px-5 py-3.5 font-mono tabular-nums">
-                                {formatTZS(s.priceTzs)}
-                              </td>
-                              <td className="px-5 py-3.5 text-xs text-slate-500 tabular-nums">
-                                {formatDate(s.startedAt)}
-                              </td>
-                              <td className="px-5 py-3.5 text-xs text-slate-500 tabular-nums">
-                                {s.expiresAt ? formatDate(s.expiresAt) : t.common.noExpiry}
+                          {filteredSubscriptions.length === 0 ? (
+                            <tr>
+                              <td colSpan={7} className="px-5 py-8 text-center text-sm text-slate-500">
+                                {language === 'sw'
+                                  ? 'Hakuna biashara kwenye kichujio hiki.'
+                                  : 'No businesses match this filter.'}
                               </td>
                             </tr>
-                          ))}
+                          ) : (
+                            filteredSubscriptions.map((s) => (
+                              <tr key={s.id} className="hover:bg-slate-50/70">
+                                <td className="px-5 py-3.5">
+                                  <p className="font-medium text-[#0B1F3A]">{s.name}</p>
+                                  <p className="text-xs text-slate-500">{s.ownerEmail}</p>
+                                </td>
+                                <td className="px-5 py-3.5 font-medium text-[#0B1F3A]">
+                                  {formatPlanName(s.planCode)}
+                                  {s.pendingUpgradePlan && (
+                                    <p className="text-[11px] font-semibold text-amber-800">
+                                      → {formatPlanShortName(s.pendingUpgradePlan)}
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="px-5 py-3.5 text-xs">
+                                  <span
+                                    className={
+                                      s.subscriptionStatus === 'suspended'
+                                        ? 'font-semibold text-red-700'
+                                        : s.subscriptionStatus === 'expired'
+                                          ? 'font-semibold text-amber-800'
+                                          : 'font-semibold text-[#047857]'
+                                    }
+                                  >
+                                    {formatSubStatus(s.subscriptionStatus)}
+                                  </span>
+                                </td>
+                                <td className="px-5 py-3.5 font-mono tabular-nums">
+                                  {formatTZS(s.priceTzs)}
+                                </td>
+                                <td className="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                                  {formatDate(s.startedAt)}
+                                </td>
+                                <td className="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                                  {s.expiresAt ? formatDate(s.expiresAt) : t.common.noExpiry}
+                                </td>
+                                <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => openManageSub(s)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-[#047857] hover:bg-emerald-100"
+                                  >
+                                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                                    {language === 'sw' ? 'Badili Mpango' : 'Manage Plan'}
+                                  </button>
+                                </td>
+                              </tr>
+                            ))
+                          )}
                         </tbody>
                       </table>
                     </div>
@@ -1186,21 +2033,23 @@ export function AdminDashboard({
                               <th className="px-5 py-3">{t.common.date}</th>
                               <th className="px-5 py-3">{t.admin.colBusiness}</th>
                               <th className="px-5 py-3">{t.admin.colPlanAuditStatus}</th>
+                              <th className="px-5 py-3">{language === 'sw' ? 'Njia & Simu' : 'Method & Phone'}</th>
                               <th className="px-5 py-3">{t.admin.colReference}</th>
                               <th className="px-5 py-3 text-right">{t.common.amountTzs}</th>
                               <th className="px-5 py-3">{t.admin.colReviewedBy}</th>
+                              <th className="px-5 py-3 text-right">{t.common.actions}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
                             {payments.map((p) => (
                               <tr key={p.id}>
-                                <td className="px-5 py-3 text-xs text-slate-500 tabular-nums">
-                                  {formatDate(p.verifiedAt)}
+                                <td className="px-5 py-3 text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                                  {formatDate(p.createdAt || p.verifiedAt)}
                                 </td>
                                 <td className="px-5 py-3 font-medium text-[#0B1F3A]">
                                   {p.businessName}
                                 </td>
-                                <td className="px-5 py-3 text-xs">
+                                <td className="px-5 py-3 text-xs whitespace-nowrap">
                                   <span className="font-medium">
                                     {formatPlanShortName(p.planCode)}
                                   </span>{' '}
@@ -1208,25 +2057,55 @@ export function AdminDashboard({
                                   <span
                                     className={
                                       p.status === 'verified'
-                                        ? 'text-[#047857]'
+                                        ? 'font-semibold text-[#047857]'
                                         : p.status === 'pending'
-                                          ? 'text-amber-700'
+                                          ? 'font-semibold text-amber-700'
                                           : p.status === 'cancelled'
                                             ? 'text-slate-600'
-                                            : 'text-red-700'
+                                            : 'font-semibold text-red-700'
                                     }
                                   >
                                     {formatAuditStatus(p.status)}
                                   </span>
                                 </td>
+                                <td className="px-5 py-3 text-xs text-slate-600 whitespace-nowrap">
+                                  <span>{formatPaymentMethod(p.paymentMethod)}</span>
+                                  {p.mobileNumber && (
+                                    <p className="font-mono text-[11px] text-slate-500">
+                                      {p.mobileNumber}
+                                    </p>
+                                  )}
+                                </td>
                                 <td className="px-5 py-3 font-mono text-xs text-slate-600">
                                   {p.paymentReference || t.common.noData}
                                 </td>
-                                <td className="px-5 py-3 text-right font-mono font-medium tabular-nums">
+                                <td className="px-5 py-3 text-right font-mono font-medium whitespace-nowrap tabular-nums">
                                   {formatTZS(p.amountTzs)}
                                 </td>
                                 <td className="px-5 py-3 text-xs text-slate-500">
                                   {p.verifiedByEmail}
+                                </td>
+                                <td className="px-5 py-3 text-right whitespace-nowrap">
+                                  {p.status === 'pending' ? (
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => openVerifyPayment(p)}
+                                        className="rounded bg-[#047857] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#065f46]"
+                                      >
+                                        {language === 'sw' ? 'Thibitisha' : 'Verify'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => openRejectPayment(p)}
+                                        className="rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-800 hover:bg-red-100"
+                                      >
+                                        {language === 'sw' ? 'Kataa' : 'Reject'}
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400">—</span>
+                                  )}
                                 </td>
                               </tr>
                             ))}
@@ -1454,6 +2333,18 @@ export function AdminDashboard({
                           <code className="font-mono text-xs">ADMIN_EMAIL</code>{' '}
                           {t.admin.authRuleTextEnd}
                         </p>
+                        <p className="mt-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+                          {language === 'sw'
+                            ? 'Uwezo wa Admin wengi: unaweza kuweka barua pepe zaidi ya moja kwenye ADMIN_EMAIL zikitenganishwa na koma (mf. ahmadipacitor@gmail.com,ahmadiseif12@gmail.com).'
+                            : 'Multiple admins supported: you can set comma-separated emails in ADMIN_EMAIL (e.g. ahmadipacitor@gmail.com,ahmadiseif12@gmail.com).'}
+                        </p>
+                        {businesses.length === 0 && (
+                          <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                            {language === 'sw'
+                              ? 'Kumbuka: Database hii haina biashara kwa sasa (0). Kama unatafuta maombi ya wateja wa APK iliyochapishwa, fungua /admin kwenye link ya Published App (ais-pre-...), sio link ya majaribio (ais-dev-...).'
+                              : 'Note: This database currently has 0 businesses. If you are looking for live customer requests from the published APK, open /admin on your Published App URL (ais-pre-...), not the Dev Preview URL (ais-dev-...).'}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -1609,6 +2500,36 @@ export function AdminDashboard({
               </div>
             )}
 
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+              <button
+                type="button"
+                onClick={() => openManageSub(detailData.business)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#047857] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#065f46]"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                {language === 'sw' ? 'Badili Mpango' : 'Manage Plan'}
+              </button>
+              <button
+                type="button"
+                onClick={() => openEditBiz(detailData.business)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#0B1F3A] hover:bg-slate-50"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                {language === 'sw' ? 'Hariri Biashara' : 'Edit Business'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteBizTarget(detailData.business);
+                  setModalError(null);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {language === 'sw' ? 'Futa' : 'Delete'}
+              </button>
+            </div>
+
             <div className="border-t border-slate-100 pt-3">
               <p className="mb-2 text-xs font-semibold text-[#0B1F3A]">Payment Audit History</p>
               {detailData.payments.length === 0 ? (
@@ -1616,7 +2537,7 @@ export function AdminDashboard({
               ) : (
                 <ul className="divide-y divide-slate-100 text-xs">
                   {detailData.payments.map((p) => (
-                    <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                       <div>
                         <span className="font-semibold text-[#0B1F3A]">
                           {formatPlanName(p.planCode)}
@@ -1625,21 +2546,42 @@ export function AdminDashboard({
                         <span
                           className={
                             p.status === 'verified'
-                              ? 'text-[#047857]'
+                              ? 'font-semibold text-[#047857]'
                               : p.status === 'pending'
-                                ? 'text-amber-700'
+                                ? 'font-semibold text-amber-700'
                                 : p.status === 'cancelled'
                                   ? 'text-slate-600'
-                                  : 'text-red-700'
+                                  : 'font-semibold text-red-700'
                           }
                         >
                           {formatAuditStatus(p.status)}
                         </span>
                         {p.paymentReference ? ` · ${p.paymentReference}` : ''}
+                        {p.mobileNumber ? ` · ${p.mobileNumber}` : ''}
                       </div>
-                      <span className="font-mono text-slate-600 tabular-nums">
-                        {formatTZS(p.amountTzs)} · {formatDate(p.verifiedAt)}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-slate-600 tabular-nums">
+                          {formatTZS(p.amountTzs)} · {formatDate(p.createdAt || p.verifiedAt)}
+                        </span>
+                        {p.status === 'pending' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openVerifyPayment(p)}
+                              className="rounded bg-[#047857] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#065f46]"
+                            >
+                              {language === 'sw' ? 'Thibitisha' : 'Verify'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openRejectPayment(p)}
+                              className="rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-800 hover:bg-red-100"
+                            >
+                              {language === 'sw' ? 'Kataa' : 'Reject'}
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -1817,6 +2759,576 @@ export function AdminDashboard({
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Verify Submitted Payment Modal (HaloPesa / Pending row) */}
+      <Modal
+        open={Boolean(verifyPaymentTarget)}
+        title={language === 'sw' ? 'Thibitisha Malipo ya Mteja' : 'Verify Customer Payment'}
+        subtitle={
+          verifyPaymentTarget
+            ? `${verifyPaymentTarget.businessName} · ${formatPlanName(verifyPaymentTarget.planCode)}`
+            : ''
+        }
+        onClose={() => setVerifyPaymentTarget(null)}
+        maxWidth="max-w-lg"
+      >
+        {verifyPaymentTarget && (
+          <form onSubmit={handleVerifyPaymentSubmit} className="space-y-4">
+            {modalError && <AlertBanner type="error" message={modalError} />}
+
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">{language === 'sw' ? 'Mmiliki' : 'Owner'}</span>
+                <span className="font-semibold text-[#0B1F3A]">
+                  {verifyPaymentTarget.ownerName || verifyPaymentTarget.ownerEmail}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">{language === 'sw' ? 'Njia & Simu' : 'Method & Phone'}</span>
+                <span className="font-mono font-semibold text-[#0B1F3A]">
+                  {formatPaymentMethod(verifyPaymentTarget.paymentMethod)}
+                  {verifyPaymentTarget.mobileNumber ? ` · ${verifyPaymentTarget.mobileNumber}` : ''}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">{language === 'sw' ? 'Kumbukumbu ya SMS' : 'SMS Reference'}</span>
+                <span className="font-mono font-bold text-[#0B1F3A]">
+                  {verifyPaymentTarget.paymentReference || '—'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">{language === 'sw' ? 'Mpango & Muda' : 'Plan & Duration'}</span>
+                <span className="font-semibold text-[#047857]">
+                  {formatPlanName(verifyPaymentTarget.planCode)} ·{' '}
+                  {formatDurationOption(verifyPaymentTarget.durationMonths ?? 1)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-2">
+                <span className="text-sm font-medium text-slate-600">{t.admin.verifiedAmount}</span>
+                <span className="font-mono text-lg font-bold text-[#0B1F3A] tabular-nums">
+                  {formatTZS(verifyPaymentTarget.amountTzs)}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="adm-verify-pay-notes" className={labelClass}>
+                {t.admin.verificationNotes}{' '}
+                <span className="font-normal text-slate-500">{t.common.optional}</span>
+              </label>
+              <input
+                id="adm-verify-pay-notes"
+                type="text"
+                value={verifyPaymentNotes}
+                onChange={(e) => setVerifyPaymentNotes(e.target.value)}
+                placeholder={
+                  language === 'sw'
+                    ? 'mf. Imeonekana kwenye SMS ya HaloPesa 0616085714'
+                    : 'e.g. Confirmed in HaloPesa SMS 0616085714'
+                }
+                className={inputClass}
+              />
+            </div>
+
+            <label className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">
+              <input
+                type="checkbox"
+                checked={verifyPaymentConfirmed}
+                onChange={(e) => setVerifyPaymentConfirmed(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#047857]"
+              />
+              <span>
+                {language === 'sw'
+                  ? `Ninathibitisha kuwa nimepokea ${formatTZS(verifyPaymentTarget.amountTzs)} yenye kumbukumbu "${verifyPaymentTarget.paymentReference}" kwenye HaloPesa (0616085714) na mpango wa mteja uwashwe sasa.`
+                  : `I confirm I have received ${formatTZS(verifyPaymentTarget.amountTzs)} with reference "${verifyPaymentTarget.paymentReference}" and authorize activating the customer plan now.`}
+              </span>
+            </label>
+
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                onClick={() => setVerifyPaymentTarget(null)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={verifyingPayment || !verifyPaymentConfirmed}
+                className="rounded-lg bg-[#047857] px-5 py-2 text-sm font-semibold text-white hover:bg-[#065f46] disabled:opacity-60"
+              >
+                {verifyingPayment
+                  ? t.common.approving
+                  : language === 'sw'
+                    ? 'Thibitisha & Washa Mpango'
+                    : 'Verify & Activate Plan'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Reject Submitted Payment Modal */}
+      <Modal
+        open={Boolean(rejectPaymentTarget)}
+        title={language === 'sw' ? 'Kataa Ombi la Malipo' : 'Reject Payment Request'}
+        subtitle={
+          rejectPaymentTarget
+            ? `${rejectPaymentTarget.businessName} · SMS: ${rejectPaymentTarget.paymentReference || '—'}`
+            : ''
+        }
+        onClose={() => setRejectPaymentTarget(null)}
+        maxWidth="max-w-md"
+      >
+        {rejectPaymentTarget && (
+          <form onSubmit={handleRejectPaymentSubmit} className="space-y-4">
+            {modalError && <AlertBanner type="error" message={modalError} />}
+            <p className="text-sm text-slate-600">
+              {language === 'sw'
+                ? 'Mteja atapata taarifa kwenye kengele ya arifa na atabaki kwenye mpango wake wa sasa bila mabadiliko.'
+                : 'The customer will receive an alert notification and remain on their current plan.'}
+            </p>
+            <div>
+              <label htmlFor="adm-reject-pay-reason" className={labelClass}>
+                {t.admin.rejectReasonLabel}{' '}
+                <span className="font-normal text-slate-500">{t.common.optional}</span>
+              </label>
+              <input
+                id="adm-reject-pay-reason"
+                type="text"
+                value={rejectPaymentReason}
+                onChange={(e) => setRejectPaymentReason(e.target.value)}
+                placeholder={
+                  language === 'sw'
+                    ? 'mf. Kumbukumbu ya SMS haijaonekana kwenye HaloPesa'
+                    : 'e.g. SMS reference not found in HaloPesa statement'
+                }
+                className={inputClass}
+              />
+            </div>
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                onClick={() => setRejectPaymentTarget(null)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={rejectingPayment}
+                className="rounded-lg bg-red-700 px-5 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+              >
+                {rejectingPayment
+                  ? t.common.rejecting
+                  : language === 'sw'
+                    ? 'Kataa Malipo'
+                    : 'Reject Payment'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Edit Business Modal */}
+      <Modal
+        open={Boolean(editBizTarget)}
+        title={language === 'sw' ? 'Hariri Taarifa za Biashara' : 'Edit Business Details'}
+        subtitle={editBizTarget ? `${editBizTarget.name} (${editBizTarget.ownerEmail})` : ''}
+        onClose={() => setEditBizTarget(null)}
+        maxWidth="max-w-lg"
+      >
+        <form onSubmit={handleEditBizSubmit} className="space-y-4">
+          {modalError && <AlertBanner type="error" message={modalError} />}
+          <div>
+            <label htmlFor="adm-biz-name" className={labelClass}>
+              {language === 'sw' ? 'Jina la Biashara' : 'Business Name'}
+            </label>
+            <input
+              id="adm-biz-name"
+              type="text"
+              required
+              value={editBizForm.name}
+              onChange={(e) => setEditBizForm((f) => ({ ...f, name: e.target.value }))}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label htmlFor="adm-biz-category" className={labelClass}>
+              {language === 'sw' ? 'Aina ya Biashara' : 'Category'}
+            </label>
+            <select
+              id="adm-biz-category"
+              value={editBizForm.category}
+              onChange={(e) => setEditBizForm((f) => ({ ...f, category: e.target.value }))}
+              className={inputClass}
+            >
+              {BUSINESS_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {formatBusinessCategory(cat)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="adm-biz-phone" className={labelClass}>
+                {t.common.phone}
+              </label>
+              <input
+                id="adm-biz-phone"
+                type="text"
+                value={editBizForm.phone}
+                onChange={(e) => setEditBizForm((f) => ({ ...f, phone: e.target.value }))}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label htmlFor="adm-biz-location" className={labelClass}>
+                {language === 'sw' ? 'Mahali / Mkoa' : 'Location'}
+              </label>
+              <input
+                id="adm-biz-location"
+                type="text"
+                value={editBizForm.location}
+                onChange={(e) => setEditBizForm((f) => ({ ...f, location: e.target.value }))}
+                className={inputClass}
+              />
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              onClick={() => setEditBizTarget(null)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
+            >
+              {t.common.cancel}
+            </button>
+            <button
+              type="submit"
+              disabled={savingBiz}
+              className="rounded-lg bg-[#051328] px-5 py-2 text-sm font-semibold text-[#84CC16] hover:bg-[#0B1F3A] disabled:opacity-60"
+            >
+              {savingBiz
+                ? language === 'sw'
+                  ? 'Inahifadhi...'
+                  : 'Saving...'
+                : language === 'sw'
+                  ? 'Hifadhi Mabadiliko'
+                  : 'Save Changes'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Manage Business Subscription Modal */}
+      <Modal
+        open={Boolean(manageSubTarget)}
+        title={language === 'sw' ? 'Dhibiti Mpango wa Biashara' : 'Manage Business Subscription'}
+        subtitle={
+          manageSubTarget ? `${manageSubTarget.name} · ${manageSubTarget.ownerEmail}` : ''
+        }
+        onClose={() => setManageSubTarget(null)}
+        maxWidth="max-w-lg"
+      >
+        <form onSubmit={handleManageSubSubmit} className="space-y-4">
+          {modalError && <AlertBanner type="error" message={modalError} />}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="adm-sub-plan" className={labelClass}>
+                {t.admin.colPlan}
+              </label>
+              <select
+                id="adm-sub-plan"
+                value={manageSubForm.planCode}
+                onChange={(e) => {
+                  const nextPlan = e.target.value as PlanCode;
+                  setManageSubForm((f) => ({
+                    ...f,
+                    planCode: nextPlan,
+                    durationMonths: nextPlan === 'free' ? 0 : f.durationMonths || 1,
+                  }));
+                }}
+                className={inputClass}
+              >
+                {SUBSCRIPTION_PLANS.map((plan) => (
+                  <option key={plan.code} value={plan.code}>
+                    {formatPlanName(plan.code)} ({formatTZS(plan.priceTzs)})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="adm-sub-status" className={labelClass}>
+                {t.common.status}
+              </label>
+              <select
+                id="adm-sub-status"
+                value={manageSubForm.status}
+                onChange={(e) =>
+                  setManageSubForm((f) => ({
+                    ...f,
+                    status: e.target.value as 'active' | 'suspended' | 'expired',
+                  }))
+                }
+                className={inputClass}
+              >
+                <option value="active">{formatSubStatus('active')}</option>
+                <option value="suspended">{formatSubStatus('suspended')}</option>
+                <option value="expired">{formatSubStatus('expired')}</option>
+              </select>
+            </div>
+          </div>
+
+          {manageSubForm.planCode !== 'free' && (
+            <div>
+              <label htmlFor="adm-sub-months" className={labelClass}>
+                {t.admin.billingPeriod}
+              </label>
+              <select
+                id="adm-sub-months"
+                value={manageSubForm.durationMonths}
+                onChange={(e) =>
+                  setManageSubForm((f) => ({ ...f, durationMonths: Number(e.target.value) }))
+                }
+                className={inputClass}
+              >
+                <option value={0}>
+                  {language === 'sw' ? 'Usibadili tarehe ya mwisho' : 'Keep current expiry'}
+                </option>
+                {[1, 3, 6, 12].map((m) => (
+                  <option key={m} value={m}>
+                    {formatDurationOption(m)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="adm-sub-notes" className={labelClass}>
+              {language === 'sw' ? 'Maelezo ya mabadiliko' : 'Change notes'}{' '}
+              <span className="font-normal text-slate-500">{t.common.optional}</span>
+            </label>
+            <input
+              id="adm-sub-notes"
+              type="text"
+              value={manageSubForm.notes}
+              onChange={(e) => setManageSubForm((f) => ({ ...f, notes: e.target.value }))}
+              placeholder={
+                language === 'sw'
+                  ? 'mf. Imewashwa moja kwa moja na Admin'
+                  : 'e.g. Manually updated by Admin'
+              }
+              className={inputClass}
+            />
+          </div>
+
+          <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+            <input
+              type="checkbox"
+              checked={manageSubForm.clearPending}
+              onChange={(e) =>
+                setManageSubForm((f) => ({ ...f, clearPending: e.target.checked }))
+              }
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#047857]"
+            />
+            <span>
+              {language === 'sw'
+                ? 'Futa ombi la mpango linalosubiri (na uweke malipo ya mwisho yanayosubiri kuwa Yamethibitishwa ikiwa mpango ni wa kulipia).'
+                : 'Clear any pending upgrade request (and mark the latest pending payment as verified if activating a paid plan).'}
+            </span>
+          </label>
+
+          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              onClick={() => setManageSubTarget(null)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
+            >
+              {t.common.cancel}
+            </button>
+            <button
+              type="submit"
+              disabled={savingSub}
+              className="rounded-lg bg-[#047857] px-5 py-2 text-sm font-semibold text-white hover:bg-[#065f46] disabled:opacity-60"
+            >
+              {savingSub
+                ? language === 'sw'
+                  ? 'Inahifadhi...'
+                  : 'Saving...'
+                : language === 'sw'
+                  ? 'Hifadhi Mpango'
+                  : 'Save Plan'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Delete Business Confirm Modal */}
+      <Modal
+        open={Boolean(deleteBizTarget)}
+        title={language === 'sw' ? 'Futa Biashara' : 'Delete Business'}
+        subtitle={deleteBizTarget ? `${deleteBizTarget.name} (${deleteBizTarget.ownerEmail})` : ''}
+        onClose={() => setDeleteBizTarget(null)}
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          {modalError && <AlertBanner type="error" message={modalError} />}
+          <p className="text-sm text-slate-600">
+            {language === 'sw'
+              ? 'Je, una uhakika unataka kufuta biashara hii pamoja na bidhaa, mauzo, wateja, madeni na malipo yake yote? Hatua hii haiwezi kurudishwa.'
+              : 'Are you sure you want to permanently delete this business along with all its products, sales, customers, debts, and payment history? This cannot be undone.'}
+          </p>
+          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              onClick={() => setDeleteBizTarget(null)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
+            >
+              {t.common.cancel}
+            </button>
+            <button
+              type="button"
+              disabled={deletingBiz}
+              onClick={() => void handleDeleteBizConfirm()}
+              className="rounded-lg bg-red-700 px-5 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+            >
+              {deletingBiz
+                ? language === 'sw'
+                  ? 'Inafuta...'
+                  : 'Deleting...'
+                : language === 'sw'
+                  ? 'Futa Kabisa'
+                  : 'Delete Permanently'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Edit User Modal */}
+      <Modal
+        open={Boolean(editUserTarget)}
+        title={language === 'sw' ? 'Hariri Mtumiaji' : 'Edit User'}
+        subtitle={editUserTarget?.email ?? ''}
+        onClose={() => setEditUserTarget(null)}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleEditUserSubmit} className="space-y-4">
+          {modalError && <AlertBanner type="error" message={modalError} />}
+          <div>
+            <label htmlFor="adm-user-name" className={labelClass}>
+              {language === 'sw' ? 'Jina Kamili' : 'Full Name'}
+            </label>
+            <input
+              id="adm-user-name"
+              type="text"
+              value={editUserForm.fullName}
+              onChange={(e) => setEditUserForm((f) => ({ ...f, fullName: e.target.value }))}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label htmlFor="adm-user-phone" className={labelClass}>
+              {t.common.phone}
+            </label>
+            <input
+              id="adm-user-phone"
+              type="text"
+              value={editUserForm.phone}
+              onChange={(e) => setEditUserForm((f) => ({ ...f, phone: e.target.value }))}
+              placeholder="07xx xxx xxx"
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label htmlFor="adm-user-lang" className={labelClass}>
+              {language === 'sw' ? 'Lugha' : 'Preferred Language'}
+            </label>
+            <select
+              id="adm-user-lang"
+              value={editUserForm.preferredLanguage}
+              onChange={(e) =>
+                setEditUserForm((f) => ({
+                  ...f,
+                  preferredLanguage: e.target.value === 'en' ? 'en' : 'sw',
+                }))
+              }
+              className={inputClass}
+            >
+              <option value="sw">Kiswahili (SW)</option>
+              <option value="en">English (EN)</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              onClick={() => setEditUserTarget(null)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
+            >
+              {t.common.cancel}
+            </button>
+            <button
+              type="submit"
+              disabled={savingUser}
+              className="rounded-lg bg-[#051328] px-5 py-2 text-sm font-semibold text-[#84CC16] hover:bg-[#0B1F3A] disabled:opacity-60"
+            >
+              {savingUser
+                ? language === 'sw'
+                  ? 'Inahifadhi...'
+                  : 'Saving...'
+                : language === 'sw'
+                  ? 'Hifadhi'
+                  : 'Save'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Delete User Confirm Modal */}
+      <Modal
+        open={Boolean(deleteUserTarget)}
+        title={language === 'sw' ? 'Futa Mtumiaji' : 'Delete User'}
+        subtitle={
+          deleteUserTarget
+            ? `${deleteUserTarget.fullName || deleteUserTarget.email} (${deleteUserTarget.email})`
+            : ''
+        }
+        onClose={() => setDeleteUserTarget(null)}
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          {modalError && <AlertBanner type="error" message={modalError} />}
+          <p className="text-sm text-slate-600">
+            {language === 'sw'
+              ? 'Je, una uhakika unataka kufuta akaunti hii ya mtumiaji kwenye database (pamoja na biashara zake zote ikiwa anamiliki biashara)?'
+              : 'Are you sure you want to delete this user record from the database (along with any business they own)?'}
+          </p>
+          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              onClick={() => setDeleteUserTarget(null)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
+            >
+              {t.common.cancel}
+            </button>
+            <button
+              type="button"
+              disabled={deletingUser}
+              onClick={() => void handleDeleteUserConfirm()}
+              className="rounded-lg bg-red-700 px-5 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+            >
+              {deletingUser
+                ? language === 'sw'
+                  ? 'Inafuta...'
+                  : 'Deleting...'
+                : language === 'sw'
+                  ? 'Futa Kabisa'
+                  : 'Delete Permanently'}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

@@ -78,7 +78,17 @@ export default function App() {
     return param && (allowed as string[]).includes(param) ? (param as NavSection) : 'dashboard';
   });
   const [memberRole, setMemberRole] = useState<'owner' | 'cashier'>('owner');
+  const isAdminUrl = () => {
+    if (typeof window === 'undefined') return false;
+    const p = window.location.pathname;
+    if (p === '/admin' || p.startsWith('/admin/')) return true;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('admin') === '1' || params.get('admin') === 'true') return true;
+    return window.location.hash === '#admin' || window.location.hash.startsWith('#admin/');
+  };
+
   const [isAdmin, setIsAdmin] = useState(false);
+  const [adminViewOpen, setAdminViewOpen] = useState<boolean>(() => isAdminUrl());
   const [pathname, setPathname] = useState<string>(() =>
     typeof window !== 'undefined' ? window.location.pathname : '/',
   );
@@ -90,13 +100,44 @@ export default function App() {
     setPathname(nextPath);
   }, []);
 
-  useEffect(() => {
-    const onPop = () => setPathname(window.location.pathname);
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
+  const openAdminConsole = useCallback(() => {
+    setAdminViewOpen(true);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('admin', '1');
+      window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
   }, []);
 
-  const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
+  const closeAdminConsole = useCallback(() => {
+    setAdminViewOpen(false);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('admin');
+      if (url.hash === '#admin' || url.hash.startsWith('#admin/')) {
+        url.hash = '';
+      }
+      const nextPath =
+        url.pathname === '/admin' || url.pathname.startsWith('/admin/') ? '/' : url.pathname;
+      window.history.pushState({}, '', `${nextPath}${url.search}${url.hash}`);
+      setPathname(nextPath);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onLocationChange = () => {
+      setPathname(window.location.pathname);
+      setAdminViewOpen(isAdminUrl());
+    };
+    window.addEventListener('popstate', onLocationChange);
+    window.addEventListener('hashchange', onLocationChange);
+    return () => {
+      window.removeEventListener('popstate', onLocationChange);
+      window.removeEventListener('hashchange', onLocationChange);
+    };
+  }, []);
+
+  const isAdminRoute = adminViewOpen || pathname === '/admin' || pathname.startsWith('/admin/');
   const isPrivacyRoute = pathname === '/privacy' || pathname.startsWith('/privacy/');
 
   const loadSession = useCallback(async (pendingFullName?: string, pendingPhone?: string) => {
@@ -114,7 +155,11 @@ export default function App() {
       setSubscription(data.subscription);
       setProductCount(data.usage?.productCount ?? 0);
       setMemberRole(data.memberRole === 'cashier' ? 'cashier' : 'owner');
-      setIsAdmin(Boolean(data.isAdmin));
+      const adminFlag = Boolean(data.isAdmin);
+      setIsAdmin(adminFlag);
+      if (adminFlag && !data.business) {
+        setAdminViewOpen(true);
+      }
       if (data.user?.preferredLanguage) {
         syncUserLanguage(data.user.preferredLanguage);
       }
@@ -180,6 +225,7 @@ export default function App() {
     setActiveSection('dashboard');
     setMemberRole('owner');
     setIsAdmin(false);
+    setAdminViewOpen(false);
     if (isAdminRoute) {
       navigatePath('/');
     }
@@ -253,7 +299,7 @@ export default function App() {
           if (targetSection) {
             setActiveSection(targetSection);
           }
-          navigatePath('/');
+          closeAdminConsole();
         }}
         onLogout={() => void handleLogout()}
       />
@@ -296,7 +342,7 @@ export default function App() {
         userName={userProfile?.fullName || firebaseUser.displayName || ''}
         userPhone={userProfile?.phone || ''}
         isAdmin={isAdmin}
-        onOpenAdmin={() => navigatePath('/admin')}
+        onOpenAdmin={openAdminConsole}
         onComplete={(newBiz, newSub) => {
           setBusiness(newBiz);
           setSubscription(newSub);
@@ -344,7 +390,7 @@ export default function App() {
       subscription={subscription}
       memberRole={memberRole}
       isAdmin={isAdmin}
-      onOpenAdmin={() => navigatePath('/admin')}
+      onOpenAdmin={openAdminConsole}
       onLogout={() => void handleLogout()}
     >
       {effectiveSection === 'dashboard' && (

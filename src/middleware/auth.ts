@@ -18,19 +18,32 @@ function safeEqualStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+export function getConfiguredAdminEmails(): string[] {
+  const combined = `${process.env['ADMIN_EMAIL'] ?? ''},${process.env['ADMIN_EMAILS'] ?? ''}`;
+  const seen = new Set<string>();
+  for (const part of combined.split(/[,;\s]+/)) {
+    const clean = part.trim().toLowerCase();
+    if (clean && clean.includes('@')) {
+      seen.add(clean);
+    }
+  }
+  return Array.from(seen);
+}
+
 export function isAdminConfigured(): boolean {
-  return Boolean((process.env['ADMIN_EMAIL'] ?? '').trim());
+  return getConfiguredAdminEmails().length > 0;
 }
 
 export function isAdminToken(decoded?: DecodedIdToken): boolean {
   if (!decoded || decoded.email_verified !== true || !decoded.email) {
     return false;
   }
-  const configuredEmail = (process.env['ADMIN_EMAIL'] ?? '').trim().toLowerCase();
-  if (!configuredEmail) {
+  const configuredEmails = getConfiguredAdminEmails();
+  if (configuredEmails.length === 0) {
     return false;
   }
-  return safeEqualStrings(decoded.email.trim().toLowerCase(), configuredEmail);
+  const candidate = decoded.email.trim().toLowerCase();
+  return configuredEmails.some((allowed) => safeEqualStrings(candidate, allowed));
 }
 
 export const requireAuth = async (

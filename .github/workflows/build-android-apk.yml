@@ -8,6 +8,9 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -344,3 +347,18 @@ jobs:
           name: BIZMASTER-TZ-APK
           path: BIZMASTER-TZ.apk
           retention-days: 30
+
+      - name: Publish public direct-download GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: BIZMASTER TZ Android App (APK)
+          body: |
+            Pakua **BIZMASTER TZ** moja kwa moja kwenye simu yako ya Android bila haja ya kufungua ZIP.
+
+            **Link ya kudownload moja kwa moja:**
+            https://github.com/${{ github.repository }}/releases/latest/download/BIZMASTER-TZ.apk
+
+            *(App URL: ${{ steps.url.outputs.app_url }})*
+          files: BIZMASTER-TZ.apk
+          make_latest: 'true'

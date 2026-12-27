@@ -1020,6 +1020,10 @@ export type TutorialVisualKeyType =
   | 'suppliers'
   | 'reports'
   | 'subscription'
+  | 'halopesa-payments'
+  | 'phone-auth'
+  | 'language-picker'
+  | 'whatsapp-support'
   | 'ai'
   | 'settings';
 

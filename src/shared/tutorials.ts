@@ -27,6 +27,10 @@ export type TutorialVisualKey =
   | 'suppliers'
   | 'reports'
   | 'subscription'
+  | 'halopesa-payments'
+  | 'phone-auth'
+  | 'language-picker'
+  | 'whatsapp-support'
   | 'ai'
   | 'settings';
 
@@ -119,6 +123,10 @@ export const VISUAL_KEY_OPTIONS: { key: TutorialVisualKey; label: string }[] = [
   { key: 'suppliers', label: 'Suppliers – Wasambazaji' },
   { key: 'reports', label: 'Reports – Ripoti' },
   { key: 'subscription', label: 'Subscription Plans – Usajili' },
+  { key: 'halopesa-payments', label: 'Malipo ya HaloPesa & Automatic' },
+  { key: 'phone-auth', label: 'Kuingia kwa Simu / Barua Pepe' },
+  { key: 'language-picker', label: 'Chaguo la Lugha (Kiswahili / English)' },
+  { key: 'whatsapp-support', label: 'Msaada wa Wateja (WhatsApp)' },
   { key: 'ai', label: 'BIZMASTER AI' },
   { key: 'settings', label: 'Settings – Mipangilio' },
 ];
@@ -144,7 +152,7 @@ export const INITIAL_TUTORIAL_SEEDS: TutorialSeedDefinition[] = [
     title: 'Jinsi ya kuanza kutumia BIZMASTER TZ',
     featureTag: 'Getting Started',
     shortDescription:
-      'Hatua za awali za kufungua akaunti, kuingia kwa Google au barua pepe, kusanidi taarifa za biashara na kuchagua lugha.',
+      'Hatua za awali za kufungua akaunti kwa namba ya simu na barua pepe, kusanidi taarifa za biashara na kuchagua lugha.',
     category: 'mwanzo',
     visualKey: 'getting-started',
     targetSection: 'dashboard',
@@ -159,7 +167,7 @@ export const INITIAL_TUTORIAL_SEEDS: TutorialSeedDefinition[] = [
       {
         title: 'Fungua akaunti au ingia',
         instruction:
-          'Kwenye ukurasa wa mwanzo, chagua kuingia kwa Google ("Continue with Google") au jaza jina kamili, barua pepe na nenosiri la angalau herufi 6.',
+          'Kwenye ukurasa wa mwanzo, jaza jina kamili, namba ya simu ya Tanzania, barua pepe na nenosiri la angalau herufi 6. Unapoingia tena unaweza kutumia namba ya simu au barua pepe.',
         highlightLabel: 'Ingia / Jisajili',
       },
       {
@@ -177,12 +185,12 @@ export const INITIAL_TUTORIAL_SEEDS: TutorialSeedDefinition[] = [
       {
         title: 'Chagua lugha (Kiswahili / English)',
         instruction:
-          'Juu kulia kwenye kichwa cha Dashibodi utaona kiteuzi cha lugha. Chagua Kiswahili ili mfumo wote ubadilike mara moja na uhifadhiwe kwenye akaunti yako.',
+          'Kwa mteja mpya Kiswahili ndiyo lugha ya kwanza moja kwa moja. Unaweza kuendelea na Kiswahili au kubadili kwenda English kupitia kiteuzi cha lugha juu kulia.',
         highlightLabel: 'Kiteuzi cha Lugha',
       },
     ],
     exampleScenario:
-      'Amina anafungua "Duka la Amina" huko Kariakoo. Anajisajili na Google, anaingiza jina la duka, aina "Rejareja", simu "0754 100 200" na eneo "Kariakoo, Dar es Salaam".',
+      'Amina anafungua "Duka la Amina" huko Kariakoo. Anajisajili kwa jina lake, simu "0754 100 200", barua pepe na nenosiri, kisha anaingiza jina la duka, aina "Rejareja" na eneo "Kariakoo, Dar es Salaam".',
     exampleOutcome:
       'Ndani ya dakika moja anafungua Dashibodi akiwa na Mpango wa Bure, tayari kuongeza bidhaa zake za kwanza.',
     tips: [
@@ -848,23 +856,24 @@ export const INITIAL_TUTORIAL_SEEDS: TutorialSeedDefinition[] = [
         highlightLabel: 'Jedwali la Mipango',
       },
       {
-        title: 'Tuma ombi la kupanda mpango',
+        title: 'Lipa kwa HaloPesa au Automatic (STK Push)',
         instruction:
-          'Chagua mpango unaoutaka na tuma ombi. Msimamizi wa BIZMASTER TZ atathibitisha malipo yako na kuwasha mpango mpya.',
-        highlightLabel: 'Omba Kupanda Mpango',
+          'Chagua mpango unaoutaka kisha ulipe moja kwa moja kwa HaloPesa kwenda 0616085714 (AHMADI SEIF ATHUMANI) na kuweka kumbukumbu ya SMS, au tumia Automatic STK Push ya Stakaba. Ombi la HaloPesa linaonekana moja kwa moja kwa msimamizi ili alithibitishe.',
+        highlightLabel: 'HaloPesa / STK Push',
       },
     ],
     exampleScenario:
-      'Duka la vifaa vya simu la Juma linafikia kikomo cha bidhaa kwenye Mpango wa Bure. Anafungua Usajili, anachagua "Standard" na kutuma ombi.',
+      'Duka la vifaa vya simu la Juma linafikia kikomo cha bidhaa kwenye Mpango wa Bure. Anafungua Usajili, anachagua "Standard", anatuma malipo kwa HaloPesa 0616085714 na kuingiza kumbukumbu ya SMS.',
     exampleOutcome:
-      'Baada ya uthibitisho wa malipo na Admin, mpango wa Juma unasasishwa huku bidhaa na mauzo yake yote yakibaki salama.',
+      'Ombi linahifadhiwa kama "Pending" na kuonekana mara moja kwenye paneli ya Admin. Baada ya kuthibitishwa, mpango wa Juma unawashwa na data zake zote zinabaki salama.',
     tips: [
       'Kumbuka kuwa BIZMASTER AI na Mafunzo vinapatikana bure kwenye mipango yote.',
       'Panga kupanda mpango kabla hujafikia 100% ya kikomo cha bidhaa ili usisimame kuongeza mzigo mpya.',
+      'Baada ya kutuma HaloPesa, unaweza kubonyeza kitufe cha WhatsApp (+255 616 085 714) kwa uthibitisho wa haraka.',
     ],
     mistakes: [
       'Kutuma ombi la mpango usiokidhi idadi ya bidhaa zako.',
-      'Kutarajia mpango mpya uwake kabla malipo hayajathibitishwa na msimamizi.',
+      'Kukosea kuandika kumbukumbu (Transaction ID) kutoka kwenye SMS ya HaloPesa.',
     ],
   },
   {
@@ -977,6 +986,212 @@ export const INITIAL_TUTORIAL_SEEDS: TutorialSeedDefinition[] = [
     mistakes: [
       'Kubadilisha taarifa bila kubonyeza kitufe cha Hifadhi.',
       'Kupakia picha yenye ukubwa mkubwa sana au iliyofifia.',
+    ],
+  },
+  {
+    slug: 'malipo-halopesa-stakaba',
+    sortOrder: 16,
+    title: 'Malipo ya Usajili – HaloPesa & Automatic',
+    featureTag: 'HaloPesa Payments',
+    shortDescription:
+      'Lipia mpango wako kwa simu kupitia HaloPesa 0616085714 (AHMADI SEIF ATHUMANI) au Automatic STK Push na ufuatilie uthibitisho.',
+    category: 'ripoti',
+    visualKey: 'halopesa-payments',
+    targetSection: 'subscription',
+    targetLabel: 'Fungua Malipo & Usajili',
+    estimatedMinutes: 3,
+    isFeatured: true,
+    meaning:
+      'Huu ni mfumo mpya wa malipo ya simu unaokupa njia mbili rahisi za kulipia mpango wa BIZMASTER TZ: kutuma pesa moja kwa moja kupitia HaloPesa kwenda 0616085714 (AHMADI SEIF ATHUMANI) au kutumia malipo ya Automatic (STK Push kupitia Stakaba).',
+    importance:
+      'Huitaji kadi ya benki wala kwenda ofisini. Ukishatuma ombi la malipo na kumbukumbu ya SMS, linaingia moja kwa moja kwenye mfumo wa Admin ili lihakikiwe na mpango wako uwashwe kwa usalama.',
+    steps: [
+      {
+        title: 'Chagua Mpango na Muda wa Kulipia',
+        instruction:
+          'Fungua "Usajili" (Subscription), chagua Basic, Standard au Premium na chagua muda (mwezi 1, miezi 3, 6 au 12). Kiasi cha TZS kitaonekana wazi.',
+        highlightLabel: 'Chagua Mpango',
+      },
+      {
+        title: 'Nakili Namba ya HaloPesa & Tuma Pesa',
+        instruction:
+          'Chagua kichupo cha "HaloPesa 0616085714", bonyeza kunakili namba 0616085714 (jina: AHMADI SEIF ATHUMANI) na tuma kiasi halisi cha TZS kutoka kwenye simu yako.',
+        highlightLabel: 'HaloPesa 0616085714',
+      },
+      {
+        title: 'Weka Namba Yako & Kumbukumbu ya SMS',
+        instruction:
+          'Jaza namba uliyotumia kutuma pesa na kumbukumbu (Transaction ID) kutoka kwenye SMS ya HaloPesa, kisha bonyeza kutuma. Ombi litahifadhiwa kama "Pending" na kwenda kwa Admin.',
+        highlightLabel: 'Kumbukumbu ya SMS',
+      },
+      {
+        title: 'Uthibitisho wa Admin au Automatic STK Push',
+        instruction:
+          'Baada ya Admin kuhakiki malipo yako, utapata arifa na mpango utawaka mara moja. Unaweza pia kutumia kitufe cha WhatsApp (+255 616 085 714) kutuma picha ya SMS, au kuchagua kichupo cha "Automatic (STK Push)".',
+        highlightLabel: 'Thibitisho / WhatsApp',
+      },
+    ],
+    exampleScenario:
+      'Halima anataka kupanda kwenda mpango wa Basic. Anatuma kiasi sahihi kwenda HaloPesa 0616085714 (AHMADI SEIF ATHUMANI), anaingiza kumbukumbu "HP261227ABCD" na kutuma ombi.',
+    exampleOutcome:
+      'Admin anaona ombi la Halima pamoja na kumbukumbu ya SMS kwenye paneli yake, analithibitisha na mpango wa Basic unawaka mara moja pamoja na arifa.',
+    tips: [
+      'Hakikisha jina linaloonekana unapothibitisha kutuma HaloPesa ni AHMADI SEIF ATHUMANI.',
+      'Andika kumbukumbu (Transaction ID) kwa usahihi kama ilivyo kwenye SMS.',
+      'Kila muamala wa Pending unaonekana kwenye Historia ya Malipo yako chini ya ukurasa wa Usajili.',
+    ],
+    mistakes: [
+      'Kutuma kumbukumbu ya uongo au namba ya muamala isiyo sahihi — ombi litakataliwa.',
+      'Kutuma ombi mara mbili kwa kumbukumbu ile ile ya SMS.',
+      'Kufuta SMS ya uthibitisho wa HaloPesa kabla mpango haujawaka.',
+    ],
+  },
+  {
+    slug: 'kuingia-simu-barua-pepe',
+    sortOrder: 17,
+    title: 'Kujisajili & Kuingia kwa Simu au Barua Pepe',
+    featureTag: 'Phone & Email Login',
+    shortDescription:
+      'Fungua akaunti mpya kwa jina, namba ya simu, barua pepe na nenosiri, kisha ingia muda wowote kwa simu au barua pepe.',
+    category: 'mwanzo',
+    visualKey: 'phone-auth',
+    targetSection: 'settings',
+    targetLabel: 'Fungua Mipangilio',
+    estimatedMinutes: 2,
+    isFeatured: true,
+    meaning:
+      'BIZMASTER TZ sasa inatumia usajili na kuingia kwa njia ya moja kwa moja na rahisi zaidi kupitia Namba ya Simu ya Tanzania au Barua Pepe na Nenosiri — bila kuhitaji Google Sign-In.',
+    importance:
+      'Wafanyabiashara wengi wanapendelea kutumia namba zao za simu za kila siku. Njia hii haina hitilafu za popup za Google na inafanya kazi vizuri kwenye APK ya Android na vivinjari vyote.',
+    steps: [
+      {
+        title: 'Jaza Fomu ya Usajili Mpya',
+        instruction:
+          'Bonyeza "Jisajili", weka Jina Kamili, Namba ya Simu (mf. 0712 345 678), Barua Pepe na Nenosiri lenye angalau herufi 6.',
+        highlightLabel: 'Fomu ya Usajili',
+      },
+      {
+        title: 'Ingia kwa Namba ya Simu au Barua Pepe',
+        instruction:
+          'Unaporudi tena, unaweza kuandika namba yako ya simu (07... / 06... / +255...) AU barua pepe yako pamoja na nenosiri lako.',
+        highlightLabel: 'Simu au Barua Pepe',
+      },
+      {
+        title: 'Sasisha Namba Yako Kwenye Mipangilio',
+        instruction:
+          'Baada ya kuingia, unaweza kuhariri au kusasisha namba ya simu ya akaunti yako wakati wowote ndani ya ukurasa wa Mipangilio.',
+        highlightLabel: 'Mipangilio ya Akaunti',
+      },
+    ],
+    exampleScenario:
+      'Mussa amesajili duka lake kwa simu 0655 123 456. Siku nyingine anapofungua app kwenye simu mpya, anaandika tu 0655123456 na nenosiri lake.',
+    exampleOutcome:
+      'Anaingia moja kwa moja kwenye akaunti yake bila kusumbuka na akaunti ya Google.',
+    tips: [
+      'Tumia namba yako halisi ya simu ya Tanzania ili uweze kuwasiliana na msaada wa WhatsApp kwa urahisi.',
+      'Tunza nenosiri lako mahali salama na usimpe mtu asiyeaminika.',
+    ],
+    mistakes: [
+      'Kuandika namba fupi isiyokamilika wakati wa kujisajili.',
+      'Kutafuta kitufe cha Google Sign-In — kimeondolewa kwa ajili ya urahisi na uimara zaidi.',
+    ],
+  },
+  {
+    slug: 'chaguo-la-lugha',
+    sortOrder: 18,
+    title: 'Chaguo la Lugha – Kiswahili Kwanza / English',
+    featureTag: 'Language Settings',
+    shortDescription:
+      'Kila mteja mpya anaanza na Kiswahili moja kwa moja na anaweza kuchagua kuendelea na Kiswahili au kubadili kwenda English.',
+    category: 'mwanzo',
+    visualKey: 'language-picker',
+    targetSection: 'settings',
+    targetLabel: 'Fungua Mipangilio',
+    estimatedMinutes: 2,
+    isFeatured: false,
+    meaning:
+      'BIZMASTER TZ imejengwa kwa ajili ya wafanyabiashara wa Tanzania, hivyo Kiswahili ndiyo lugha kuu ya mwanzo kwa kila mtumiaji mpya, huku Kiingereza kikiwepo kwa anayependelea.',
+    importance:
+      'Inamwezesha kila mtumiaji — mwenye duka, mhasibu au mhudumu — kuelewa menyu zote, ripoti, risiti na arifa kwa lugha anayomudu zaidi.',
+    steps: [
+      {
+        title: 'Dirisha la Kukaribisha Mteja Mpya',
+        instruction:
+          'Unapofungua app kwa mara ya kwanza, dirisha la kuchagua lugha linaonekana likiwa na Kiswahili kama chaguo la kwanza. Chagua Kiswahili au English.',
+        highlightLabel: 'Karibu / Chagua Lugha',
+      },
+      {
+        title: 'Badili Lugha Kutoka Kichwani',
+        instruction:
+          'Muda wowote unapotaka kubadili lugha, bonyeza alama ya dunia (globe) juu kulia kwenye Dashibodi, ukurasa wa mwanzo au ukurasa wa kuingia.',
+        highlightLabel: 'Kiteuzi cha Juu',
+      },
+      {
+        title: 'Hifadhi Kwenye Akaunti Yako',
+        instruction:
+          'Lugha unayochagua inahifadhiwa kwenye akaunti yako ya PostgreSQL ili ukifungua kwenye simu au kompyuta nyingine ikumbukwe moja kwa moja.',
+        highlightLabel: 'Hifadhi Otomatiki',
+      },
+    ],
+    exampleScenario:
+      'Fatuma anaanza kutumia BIZMASTER TZ kwa Kiswahili. Baadaye anapofanya kazi na mhasibu anayependelea Kiingereza, anabonyeza kiteuzi cha juu na kubadili kwenda English ndani ya sekunde moja.',
+    exampleOutcome:
+      'Menyu zote, kadi za takwimu na majedwali vinabadilika mara moja bila kupoteza taarifa yoyote.',
+    tips: [
+      'Unaweza kubadili lugha kati ya Kiswahili na English mara nyingi upendavyo.',
+      'Kwa wateja wapya, Kiswahili kinawekwa tayari ili kurahisisha kuanza.',
+    ],
+    mistakes: [
+      'Kudhani kubadili lugha kunafuta data — data zako zote zinabaki salama kabisa.',
+    ],
+  },
+  {
+    slug: 'msaada-whatsapp',
+    sortOrder: 19,
+    title: 'Msaada wa Wateja – WhatsApp (+255 616 085 714)',
+    featureTag: 'WhatsApp Support',
+    shortDescription:
+      'Wasiliana moja kwa moja na timu ya msaada ya BIZMASTER TZ kupitia WhatsApp kwa uthibitisho wa malipo au usaidizi wowote.',
+    category: 'ripoti',
+    visualKey: 'whatsapp-support',
+    targetSection: 'settings',
+    targetLabel: 'Fungua Mipangilio',
+    estimatedMinutes: 2,
+    isFeatured: true,
+    meaning:
+      'Kipengele cha Msaada wa Wateja (Customer Support) kinakuunganisha moja kwa moja na namba rasmi ya WhatsApp ya BIZMASTER TZ (+255 616 085 714) kutoka sehemu mbalimbali ndani ya app.',
+    importance:
+      'Ukikwama kwenye jambo lolote, ukihitaji ushauri wa usanidi au ukitaka kutuma picha ya SMS baada ya kulipia HaloPesa, unapata msaada wa haraka wa binadamu halisi kwa Kiswahili.',
+    steps: [
+      {
+        title: 'Bonyeza Kitufe cha Msaada wa WhatsApp',
+        instruction:
+          'Utakiona kwenye menyu ya pembeni, kichwa cha simu, ukurasa wa Mipangilio (Settings), ukurasa wa kuingia na ndani ya dirisha la Malipo ya Usajili.',
+        highlightLabel: 'Msaada / WhatsApp',
+      },
+      {
+        title: 'WhatsApp Inafunguka Moja kwa Moja',
+        instruction:
+          'Ukibonyeza, WhatsApp inafunguka ikiwa na namba rasmi +255 616 085 714 na ujumbe mfupi ulioandaliwa tayari (pamoja na jina la biashara yako kama ni malipo).',
+        highlightLabel: '+255 616 085 714',
+      },
+      {
+        title: 'Eleza Swali au Tuma Picha ya SMS',
+        instruction:
+          'Andika swali lako kwa Kiswahili au ambatanisha screenshot ya tatizo au SMS ya malipo ya HaloPesa ili upate msaada wa haraka.',
+        highlightLabel: 'Tuma Ujumbe',
+      },
+    ],
+    exampleScenario:
+      'Baada ya kutuma malipo ya HaloPesa, Joseph anabonyeza "Tuma Uthibitisho WhatsApp" kwenye dirisha la Usajili na kuambatanisha SMS yake.',
+    exampleOutcome:
+      'Timu ya msaada inapokea taarifa kamili pamoja na kumbukumbu ya malipo na kumwezesha kuanza kutumia mpango wake haraka.',
+    tips: [
+      'Tuma jina la biashara yako na namba ya simu uliyosajili nayo ili uhudumiwe haraka zaidi.',
+      'Kwa msaada wa barua pepe, unaweza pia kuwasiliana na ahmadiseif12@gmail.com kutoka kwenye Mipangilio.',
+    ],
+    mistakes: [
+      'Kutuma namba ya siri (nenosiri/PIN) ya akaunti au simu — timu ya msaada haitakuomba kamwe PIN yako.',
     ],
   },
 ];

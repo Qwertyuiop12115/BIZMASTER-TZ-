@@ -756,6 +756,9 @@ export const sw: TranslationDictionary = {
       subPaymentTitle: 'Malipo ya usajili yamethibitishwa',
       subPaymentMsg:
         'Malipo yako ya {plan} ya {amount} (Kumb: {reference}) yamethibitishwa na kuwashwa.',
+      subPaymentRejectedTitle: 'Malipo ya usajili hayajathibitishwa',
+      subPaymentRejectedMsg:
+        'Ombi lako la {plan} (Kumb: {reference}) limekataliwa. Sababu: {reason}',
       adminBroadcastTitle: '{title}',
       adminBroadcastMsg: '{message}',
     },

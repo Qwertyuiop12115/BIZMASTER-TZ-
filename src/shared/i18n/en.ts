@@ -752,6 +752,9 @@ export const en = {
       subPaymentTitle: 'Subscription payment verified',
       subPaymentMsg:
         'Your {plan} payment of {amount} (Ref: {reference}) has been verified and activated.',
+      subPaymentRejectedTitle: 'Subscription payment not verified',
+      subPaymentRejectedMsg:
+        'Your {plan} request (Ref: {reference}) was rejected. Reason: {reason}',
       adminBroadcastTitle: '{title}',
       adminBroadcastMsg: '{message}',
     } as Record<string, string>,

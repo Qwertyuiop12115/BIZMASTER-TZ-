@@ -60,15 +60,25 @@ import { adminAuth } from './src/lib/firebase-admin.ts';
 import {
   approvePendingUpgrade,
   deleteAdminBroadcast,
+  deleteAdminBusiness,
+  deleteAdminUser,
   getAdminBusinessDetail,
   getAdminOverview,
   getAdminPlatformMetrics,
+  listAdminAuthUsers,
   listAdminBroadcastHistory,
   listAdminBusinesses,
   listAdminSubscriptionsAndPayments,
   listAdminUsers,
+  rejectPendingPayment,
   rejectPendingUpgrade,
   sendAdminBroadcast,
+  setAdminAuthUserDisabled,
+  syncAdminAuthUsersToDb,
+  updateAdminBusiness,
+  updateAdminBusinessSubscription,
+  updateAdminUser,
+  verifyPendingPayment,
 } from './src/db/adminService.ts';
 import {
   emitNotification,
@@ -2342,6 +2352,86 @@ app.post(
   },
 );
 
+app.post(
+  '/api/admin/payments/:paymentId/verify',
+  requireAdmin,
+  async (req: AuthRequest, res) => {
+    try {
+      const paymentId = parsePositiveId(String(req.params.paymentId));
+      if (!paymentId) {
+        res.status(400).json({ error: 'Kitambulisho cha malipo si sahihi.' });
+        return;
+      }
+      const parsed = z
+        .object({
+          notes: z.string().trim().max(400).optional().default(''),
+        })
+        .safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Maelezo ya uthibitisho si sahihi.' });
+        return;
+      }
+      const result = await verifyPendingPayment({
+        paymentId,
+        adminEmail: req.user!.email ?? '',
+        notes: parsed.data.notes,
+      });
+      if ('error' in result) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({
+        subscription: result.subscription,
+        payment: result.payment,
+        message: 'Malipo yamethibitishwa na mpango wa mteja umewashwa.',
+      });
+    } catch (error) {
+      console.error('POST /api/admin/payments/:paymentId/verify failed:', error);
+      res.status(500).json({ error: 'Imeshindikana kuthibitisha malipo.' });
+    }
+  },
+);
+
+app.post(
+  '/api/admin/payments/:paymentId/reject',
+  requireAdmin,
+  async (req: AuthRequest, res) => {
+    try {
+      const paymentId = parsePositiveId(String(req.params.paymentId));
+      if (!paymentId) {
+        res.status(400).json({ error: 'Kitambulisho cha malipo si sahihi.' });
+        return;
+      }
+      const parsed = z
+        .object({
+          reason: z.string().trim().max(400).optional().default(''),
+        })
+        .safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Sababu ya kukataa si sahihi.' });
+        return;
+      }
+      const result = await rejectPendingPayment({
+        paymentId,
+        adminEmail: req.user!.email ?? '',
+        reason: parsed.data.reason,
+      });
+      if ('error' in result) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({
+        subscription: result.subscription,
+        payment: result.payment,
+        message: 'Ombi la malipo limekataliwa. Mteja amebaki kwenye mpango wake wa sasa.',
+      });
+    } catch (error) {
+      console.error('POST /api/admin/payments/:paymentId/reject failed:', error);
+      res.status(500).json({ error: 'Imeshindikana kukataa ombi la malipo.' });
+    }
+  },
+);
+
 app.get('/api/admin/reports', requireAdmin, async (_req: AuthRequest, res) => {
   try {
     const [overview, platformMetrics, bizRows, userRows, subData] = await Promise.all([
@@ -2361,6 +2451,205 @@ app.get('/api/admin/reports', requireAdmin, async (_req: AuthRequest, res) => {
   } catch (error) {
     console.error('GET /api/admin/reports failed:', error);
     res.status(500).json({ error: 'Unable to generate admin reports.' });
+  }
+});
+
+// --- Full Admin Control Endpoints (Businesses, Subscriptions, Users, Firebase Auth) ---
+
+app.patch('/api/admin/businesses/:id', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const businessId = parsePositiveId(String(req.params.id));
+    if (!businessId) {
+      res.status(400).json({ error: 'Kitambulisho cha biashara si sahihi.' });
+      return;
+    }
+    const parsed = z
+      .object({
+        name: z.string().trim().min(2).max(120),
+        category: z.string().trim().min(2).max(80),
+        phone: z.string().trim().min(5).max(30),
+        location: z.string().trim().min(2).max(120),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Taarifa za biashara si sahihi.' });
+      return;
+    }
+    const result = await updateAdminBusiness(businessId, parsed.data);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ business: result.business, message: 'Taarifa za biashara zimehifadhiwa.' });
+  } catch (error) {
+    console.error('PATCH /api/admin/businesses/:id failed:', error);
+    res.status(500).json({ error: 'Imeshindikana kuhariri biashara.' });
+  }
+});
+
+app.put('/api/admin/businesses/:id/subscription', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const businessId = parsePositiveId(String(req.params.id));
+    if (!businessId) {
+      res.status(400).json({ error: 'Kitambulisho cha biashara si sahihi.' });
+      return;
+    }
+    const parsed = z
+      .object({
+        planCode: z.enum(['free', 'basic', 'standard', 'premium']),
+        status: z.enum(['active', 'suspended', 'expired']).default('active'),
+        durationMonths: z.coerce.number().int().min(0).max(24).default(1),
+        clearPending: z.boolean().optional().default(true),
+        notes: z.string().trim().max(400).optional().default(''),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Taarifa za mpango si sahihi.' });
+      return;
+    }
+    const result = await updateAdminBusinessSubscription(businessId, {
+      planCode: parsed.data.planCode,
+      status: parsed.data.status,
+      durationMonths: parsed.data.durationMonths,
+      clearPending: parsed.data.clearPending,
+      notes: parsed.data.notes,
+      adminEmail: req.user!.email ?? '',
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({
+      subscription: result.subscription,
+      message: 'Mpango wa biashara umesasishwa na mteja amearifiwa.',
+    });
+  } catch (error) {
+    console.error('PUT /api/admin/businesses/:id/subscription failed:', error);
+    res.status(500).json({ error: 'Imeshindikana kubadili mpango wa biashara.' });
+  }
+});
+
+app.delete('/api/admin/businesses/:id', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const businessId = parsePositiveId(String(req.params.id));
+    if (!businessId) {
+      res.status(400).json({ error: 'Kitambulisho cha biashara si sahihi.' });
+      return;
+    }
+    const result = await deleteAdminBusiness(businessId);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ deleted: result.deleted, message: 'Biashara imefutwa.' });
+  } catch (error) {
+    console.error('DELETE /api/admin/businesses/:id failed:', error);
+    res.status(500).json({ error: 'Imeshindikana kufuta biashara.' });
+  }
+});
+
+app.patch('/api/admin/users/:id', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const userId = parsePositiveId(String(req.params.id));
+    if (!userId) {
+      res.status(400).json({ error: 'Kitambulisho cha mtumiaji si sahihi.' });
+      return;
+    }
+    const parsed = z
+      .object({
+        fullName: z.string().trim().min(1).max(120),
+        phone: z.string().trim().max(30).optional().default(''),
+        preferredLanguage: z.enum(['sw', 'en']).default('sw'),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Taarifa za mtumiaji si sahihi.' });
+      return;
+    }
+    const result = await updateAdminUser(userId, parsed.data);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ user: result.user, message: 'Taarifa za mtumiaji zimehifadhiwa.' });
+  } catch (error) {
+    console.error('PATCH /api/admin/users/:id failed:', error);
+    res.status(500).json({ error: 'Imeshindikana kuhariri mtumiaji.' });
+  }
+});
+
+app.delete('/api/admin/users/:id', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const userId = parsePositiveId(String(req.params.id));
+    if (!userId) {
+      res.status(400).json({ error: 'Kitambulisho cha mtumiaji si sahihi.' });
+      return;
+    }
+    const result = await deleteAdminUser(userId, req.user!.email ?? '');
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ deleted: result.deleted, message: 'Akaunti ya mtumiaji imefutwa.' });
+  } catch (error) {
+    console.error('DELETE /api/admin/users/:id failed:', error);
+    res.status(500).json({ error: 'Imeshindikana kufuta akaunti ya mtumiaji.' });
+  }
+});
+
+app.get('/api/admin/auth-users', requireAdmin, async (_req: AuthRequest, res) => {
+  try {
+    const items = await listAdminAuthUsers();
+    res.json({ authUsers: items });
+  } catch (error) {
+    console.error('GET /api/admin/auth-users failed:', error);
+    res.status(500).json({ error: 'Imeshindikana kupakia akaunti za Firebase Auth.' });
+  }
+});
+
+app.post('/api/admin/auth-users/sync', requireAdmin, async (_req: AuthRequest, res) => {
+  try {
+    const result = await syncAdminAuthUsersToDb();
+    res.json({
+      ...result,
+      message:
+        result.importedCount > 0
+          ? `Watumiaji ${result.importedCount} wapya wameingizwa kutoka Firebase Auth.`
+          : 'Akaunti zote za Firebase Auth tayari zipo kwenye database.',
+    });
+  } catch (error) {
+    console.error('POST /api/admin/auth-users/sync failed:', error);
+    res.status(500).json({ error: 'Imeshindikana kusawazisha watumiaji.' });
+  }
+});
+
+app.patch('/api/admin/auth-users/:uid/status', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const uid = String(req.params.uid ?? '').trim();
+    if (!uid || uid.length > 128) {
+      res.status(400).json({ error: 'UID ya mtumiaji si sahihi.' });
+      return;
+    }
+    const parsed = z.object({ disabled: z.boolean() }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Hali si sahihi.' });
+      return;
+    }
+    const result = await setAdminAuthUserDisabled(uid, parsed.data.disabled, req.user!.uid);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({
+      uid: result.uid,
+      disabled: result.disabled,
+      message: result.disabled
+        ? 'Akaunti ya Firebase imesimamishwa.'
+        : 'Akaunti ya Firebase imewashwa tena.',
+    });
+  } catch (error) {
+    console.error('PATCH /api/admin/auth-users/:uid/status failed:', error);
+    res.status(500).json({ error: 'Imeshindikana kubadili hali ya akaunti.' });
   }
 });
 
@@ -2511,6 +2800,10 @@ const tutorialVisualKeySchema = z.enum([
   'suppliers',
   'reports',
   'subscription',
+  'halopesa-payments',
+  'phone-auth',
+  'language-picker',
+  'whatsapp-support',
   'ai',
   'settings',
 ]);

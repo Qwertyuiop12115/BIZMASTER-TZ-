@@ -11,12 +11,14 @@ import {
   Image as ImageIcon,
   LayoutDashboard,
   Package,
+  Phone,
   Printer,
   Receipt,
   ScanBarcode,
   Search,
   Send,
   Settings,
+  ShieldCheck,
   Sparkles,
   Store,
   Truck,
@@ -157,10 +159,10 @@ export function TutorialVisual({
                 <span className="text-[10px] font-bold text-[#0B1F3A]">Ingia / Jisajili</span>
                 <Pin n={1} active={s === 0} />
               </div>
-              <div className="mt-2 rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-center text-[9px] font-semibold text-slate-700">
-                Continue with Google
-              </div>
-              <div className="mt-1.5 space-y-1">
+              <div className="mt-2 space-y-1">
+                <div className="rounded border border-[#84CC16]/60 bg-[#84CC16]/10 px-2 py-1 text-[8px] font-semibold text-[#3F6212]">
+                  Simu: 0754 100 200
+                </div>
                 <div className="rounded border border-slate-200 px-2 py-1 text-[8px] text-slate-400">
                   Jina kamili &amp; Barua pepe
                 </div>
@@ -692,9 +694,9 @@ export function TutorialVisual({
           <div className="flex h-full overflow-hidden bg-slate-50">
             <MiniSidebar activeItem="reports" />
             <div className="flex-1 space-y-2 p-2.5">
-              <div className={`flex items-center justify-between rounded-lg bg-[#0B1F3A] px-2.5 py-1.5 text-[9px] font-bold text-white ${s === 0 ? 'ring-2 ring-amber-400' : ''}`}>
+              <div className={`flex items-center justify-between rounded-lg bg-[#051328] px-2.5 py-1.5 text-[9px] font-bold text-white ${s === 0 ? 'ring-2 ring-amber-400' : ''}`}>
                 <span className="inline-flex items-center gap-1">
-                  <CreditCard className="h-3 w-3 text-emerald-400" /> Mpango wa Sasa: Free Plan
+                  <CreditCard className="h-3 w-3 text-[#84CC16]" /> Mpango wa Sasa: Free Plan
                 </span>
                 <Pin n={1} active={s === 0} />
               </div>
@@ -704,7 +706,7 @@ export function TutorialVisual({
                     key={p}
                     className={`rounded border p-1.5 text-center ${
                       idx === 2
-                        ? 'border-[#047857] bg-emerald-50 font-bold text-emerald-900'
+                        ? 'border-[#65A30D] bg-[#84CC16]/15 font-bold text-[#3F6212]'
                         : 'border-slate-200 bg-white text-slate-700'
                     }`}
                   >
@@ -713,8 +715,179 @@ export function TutorialVisual({
                   </div>
                 ))}
               </div>
-              <div className={`flex items-center justify-between rounded-lg bg-[#047857] px-2.5 py-1.5 text-[8.5px] font-semibold text-white ${s === 2 ? 'ring-2 ring-amber-400' : ''}`}>
-                <span>Omba Kupanda Mpango (BIZMASTER AI ni Bure!)</span>
+              <div className={`flex items-center justify-between rounded-lg bg-[#051328] px-2.5 py-1.5 text-[8.5px] font-semibold text-white ${s === 2 ? 'ring-2 ring-amber-400' : ''}`}>
+                <span>HaloPesa 0616085714 · Automatic STK Push</span>
+                <Pin n={3} active={s === 2} />
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'halopesa-payments':
+        return (
+          <div className="grid h-full grid-cols-1 gap-2 bg-slate-50 p-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <div className={`rounded-lg bg-[#051328] p-2.5 text-white ${ringCls(s === 0)}`}>
+                <div className="flex items-center justify-between text-[9px] font-bold">
+                  <span className="inline-flex items-center gap-1">
+                    <CreditCard className="h-3 w-3 text-[#84CC16]" /> Lipa Mpango
+                  </span>
+                  <Pin n={1} active={s === 0} />
+                </div>
+                <div className="mt-1.5 grid grid-cols-2 gap-1 text-[8px]">
+                  <span className="rounded bg-[#84CC16] px-1.5 py-1 text-center font-bold text-[#051328]">
+                    HaloPesa
+                  </span>
+                  <span className="rounded bg-white/10 px-1.5 py-1 text-center font-medium text-slate-200">
+                    STK Push
+                  </span>
+                </div>
+              </div>
+              <div className={`rounded-lg border border-orange-200 bg-orange-50 p-2 text-[8px] ${ringCls(s === 1)}`}>
+                <div className="flex items-center justify-between font-bold text-orange-900">
+                  <span>HaloPesa: 0616085714</span>
+                  <Pin n={2} active={s === 1} />
+                </div>
+                <p className="mt-0.5 text-[7.5px] text-orange-800">
+                  Jina: AHMADI SEIF ATHUMANI
+                </p>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <div className={`rounded-lg bg-white p-2.5 text-[8px] space-y-1.5 ${ringCls(s === 2)}`}>
+                <div className="flex items-center justify-between font-bold text-[#051328]">
+                  <span>Weka Kumbukumbu ya SMS</span>
+                  <Pin n={3} active={s === 2} />
+                </div>
+                <div className="rounded border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[8px] text-slate-700">
+                  Simu: 0754 100 200
+                </div>
+                <div className="rounded border border-[#65A30D]/50 bg-[#84CC16]/10 px-2 py-1 font-mono text-[8px] font-bold text-[#3F6212]">
+                  Ref: HP261227ABCD
+                </div>
+              </div>
+              <div className={`flex items-center justify-between rounded-lg bg-[#16A34A] px-2.5 py-1.5 text-[8px] font-bold text-white ${s === 3 ? 'ring-2 ring-amber-400' : ''}`}>
+                <span className="inline-flex items-center gap-1">
+                  <ShieldCheck className="h-3 w-3" /> Pending → Admin / WhatsApp
+                </span>
+                <Pin n={4} active={s === 3} />
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'phone-auth':
+        return (
+          <div className="grid h-full grid-cols-1 gap-2 bg-[#051328] p-3 text-white sm:grid-cols-2">
+            <div className={`rounded-lg bg-white p-2.5 text-[#051328] space-y-1.5 ${ringCls(s === 0)}`}>
+              <div className="flex items-center justify-between text-[9px] font-bold">
+                <span>Jisajili Akaunti Mpya</span>
+                <Pin n={1} active={s === 0} />
+              </div>
+              <div className="rounded border border-slate-200 px-2 py-1 text-[8px] text-slate-500">
+                Jina Kamili: Amina Hassan
+              </div>
+              <div className="rounded border border-[#65A30D] bg-[#84CC16]/10 px-2 py-1 text-[8px] font-semibold text-[#3F6212]">
+                <Phone className="mr-1 inline h-2.5 w-2.5" />
+                0712 345 678
+              </div>
+              <div className="rounded border border-slate-200 px-2 py-1 text-[8px] text-slate-500">
+                Barua pepe &amp; Nenosiri
+              </div>
+            </div>
+            <div className="flex flex-col justify-between gap-2">
+              <div className={`rounded-lg bg-white/10 p-2.5 space-y-1.5 ${ringCls(s === 1)}`}>
+                <div className="flex items-center justify-between text-[9px] font-bold text-[#84CC16]">
+                  <span>Ingia (Bila Google)</span>
+                  <Pin n={2} active={s === 1} />
+                </div>
+                <div className="rounded bg-white/10 px-2 py-1 text-[8px] text-slate-100">
+                  Simu (07.../06...) au Email
+                </div>
+                <div className="rounded bg-[#84CC16] px-2 py-1 text-center text-[8px] font-bold text-[#051328]">
+                  Ingia Sasa
+                </div>
+              </div>
+              <div className={`flex items-center justify-between rounded-lg bg-white/10 px-2.5 py-1.5 text-[8px] text-slate-200 ${ringCls(s === 2)}`}>
+                <span>Sasisha namba kwenye Mipangilio</span>
+                <Pin n={3} active={s === 2} />
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'language-picker':
+        return (
+          <div className="grid h-full grid-cols-1 gap-2 bg-slate-50 p-3 sm:grid-cols-2">
+            <div className={`rounded-lg bg-[#051328] p-2.5 text-white space-y-1.5 ${ringCls(s === 0)}`}>
+              <div className="flex items-center justify-between text-[9px] font-bold">
+                <span className="inline-flex items-center gap-1">
+                  <Globe className="h-3 w-3 text-[#84CC16]" /> Karibu BIZMASTER TZ
+                </span>
+                <Pin n={1} active={s === 0} />
+              </div>
+              <div className="rounded border-2 border-[#84CC16] bg-[#84CC16]/15 px-2 py-1.5 text-[8.5px] font-bold text-white">
+                TZ · Kiswahili (Chaguo la Kwanza)
+              </div>
+              <div className="rounded border border-white/20 px-2 py-1 text-[8px] text-slate-300">
+                EN · English
+              </div>
+            </div>
+            <div className="space-y-2">
+              <div className={`rounded-lg bg-white p-2.5 text-[8px] ${ringCls(s === 1)}`}>
+                <div className="flex items-center justify-between font-bold text-[#051328]">
+                  <span>Kiteuzi cha Juu Kulia</span>
+                  <Pin n={2} active={s === 1} />
+                </div>
+                <div className="mt-1.5 inline-flex items-center gap-1.5 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[8px] font-semibold text-[#051328]">
+                  <Globe className="h-3 w-3 text-[#4D7C0F]" /> Kiswahili ▾
+                </div>
+              </div>
+              <div className={`flex items-center justify-between rounded-lg bg-[#84CC16]/15 border border-[#65A30D]/40 p-2 text-[8px] font-semibold text-[#3F6212] ${ringCls(s === 2)}`}>
+                <span>Inahifadhiwa kwenye akaunti yako</span>
+                <Pin n={3} active={s === 2} />
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'whatsapp-support':
+        return (
+          <div className="grid h-full grid-cols-1 gap-2 bg-slate-50 p-3 sm:grid-cols-2">
+            <div className={`space-y-1.5 rounded-lg bg-white p-2.5 ${ringCls(s === 0)}`}>
+              <div className="flex items-center justify-between text-[9px] font-bold text-[#051328]">
+                <span>Mahali pa Msaada</span>
+                <Pin n={1} active={s === 0} />
+              </div>
+              <div className="rounded bg-slate-50 px-2 py-1 text-[8px] text-slate-700">
+                Menyu ya Pembeni &amp; Mipangilio
+              </div>
+              <div className="rounded bg-slate-50 px-2 py-1 text-[8px] text-slate-700">
+                Ukurasa wa Kuingia &amp; Usajili
+              </div>
+              <div className="rounded bg-orange-50 px-2 py-1 text-[8px] font-semibold text-orange-800">
+                Dirisha la Malipo ya HaloPesa
+              </div>
+            </div>
+            <div className="flex flex-col justify-between gap-2">
+              <div className={`rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-[8px] ${ringCls(s === 1)}`}>
+                <div className="flex items-center justify-between font-bold text-emerald-950">
+                  <span className="inline-flex items-center gap-1">
+                    <WhatsAppIcon className="h-3 w-3 text-[#16A34A]" /> WhatsApp Rasmi
+                  </span>
+                  <Pin n={2} active={s === 1} />
+                </div>
+                <p className="mt-1 font-mono text-[9px] font-bold text-[#051328]">
+                  +255 616 085 714
+                </p>
+                <p className="mt-0.5 text-[7.5px] text-emerald-900">
+                  AHMADI SEIF ATHUMANI
+                </p>
+              </div>
+              <div className={`flex items-center justify-between rounded-lg bg-[#16A34A] px-2.5 py-1.5 text-[8px] font-bold text-white ${s === 2 ? 'ring-2 ring-amber-400' : ''}`}>
+                <span className="inline-flex items-center gap-1">
+                  <WhatsAppIcon className="h-3 w-3" /> Tuma Swali / SMS ya Malipo
+                </span>
                 <Pin n={3} active={s === 2} />
               </div>
             </div>

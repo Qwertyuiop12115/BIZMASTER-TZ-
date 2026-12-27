@@ -9,6 +9,7 @@ export interface AdminOverviewPayload {
     activePaidSubscriptions: number;
     freePlanBusinesses: number;
     pendingUpgradeRequests: number;
+    pendingPaymentsCount: number;
     totalVerifiedRevenueTzs: number;
     planBreakdown: { plan: string; code: PlanCode; count: number }[];
     registrationTrend: { label: string; users: number; businesses: number }[];
@@ -21,6 +22,7 @@ export interface AdminOverviewPayload {
       pendingUpgradePlan: string | null;
       pendingRequestedAt: string | null;
     }[];
+    pendingPayments: AdminPaymentRecord[];
     recentPayments: AdminPaymentRecord[];
   };
   admin: {
@@ -59,6 +61,7 @@ export interface AdminUserRow {
   id: number;
   uid: string;
   email: string;
+  phone?: string;
   fullName: string;
   preferredLanguage?: string;
   isPlatformAdmin?: boolean;
@@ -70,6 +73,20 @@ export interface AdminUserRow {
   businessLocation: string | null;
   planCode: PlanCode | null;
   subscriptionStatus: string | null;
+}
+
+export interface AdminAuthUserRow {
+  uid: string;
+  email: string;
+  displayName: string;
+  phoneNumber: string;
+  emailVerified: boolean;
+  disabled: boolean;
+  createdAt: string | null;
+  lastSignInAt: string | null;
+  inDatabase: boolean;
+  dbUserId: number | null;
+  isPlatformAdmin: boolean;
 }
 
 export interface AdminPlatformMetrics {
@@ -142,15 +159,22 @@ export interface AdminPaymentRecord {
   id: number;
   businessId?: number;
   businessName: string;
+  ownerName?: string;
   ownerEmail?: string;
   planCode: string;
   amountTzs: number;
+  provider?: string;
+  environment?: string;
   paymentMethod: string;
+  network?: string | null;
+  mobileNumber?: string | null;
   paymentReference: string;
   durationMonths?: number;
   status: string;
+  failureReason?: string | null;
   verifiedByEmail: string;
   notes?: string;
+  createdAt?: string;
   verifiedAt: string;
 }
 
@@ -212,6 +236,16 @@ export const adminApi = {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
+  verifyPayment: (paymentId: number, notes = '') =>
+    adminRequest<{ message: string }>(`/api/admin/payments/${paymentId}/verify`, {
+      method: 'POST',
+      body: JSON.stringify({ notes }),
+    }),
+  rejectPayment: (paymentId: number, reason = '') =>
+    adminRequest<{ message: string }>(`/api/admin/payments/${paymentId}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
   getBusinessDetail: (businessId: number) =>
     adminRequest<AdminBusinessDetailPayload>(`/api/admin/businesses/${businessId}`),
   getReports: () =>
@@ -250,4 +284,57 @@ export const adminApi = {
     }>(`/api/admin/broadcasts/${broadcastId}`, {
       method: 'DELETE',
     }),
+  updateBusiness: (
+    businessId: number,
+    payload: { name: string; category: string; phone: string; location: string },
+  ) =>
+    adminRequest<{ message: string }>(`/api/admin/businesses/${businessId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  updateBusinessSubscription: (
+    businessId: number,
+    payload: {
+      planCode: PlanCode;
+      status: 'active' | 'suspended' | 'expired';
+      durationMonths: number;
+      clearPending?: boolean;
+      notes?: string;
+    },
+  ) =>
+    adminRequest<{ message: string }>(`/api/admin/businesses/${businessId}/subscription`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteBusiness: (businessId: number) =>
+    adminRequest<{ message: string }>(`/api/admin/businesses/${businessId}`, {
+      method: 'DELETE',
+    }),
+  updateUser: (
+    userId: number,
+    payload: { fullName: string; phone: string; preferredLanguage: 'sw' | 'en' },
+  ) =>
+    adminRequest<{ message: string }>(`/api/admin/users/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteUser: (userId: number) =>
+    adminRequest<{ message: string }>(`/api/admin/users/${userId}`, {
+      method: 'DELETE',
+    }),
+  getAuthUsers: () =>
+    adminRequest<{ authUsers: AdminAuthUserRow[] }>('/api/admin/auth-users'),
+  syncAuthUsers: () =>
+    adminRequest<{ importedCount: number; totalAuthUsers: number; message: string }>(
+      '/api/admin/auth-users/sync',
+      { method: 'POST' },
+    ),
+  setAuthUserDisabled: (uid: string, disabled: boolean) =>
+    adminRequest<{ uid: string; disabled: boolean; message: string }>(
+      `/api/admin/auth-users/${encodeURIComponent(uid)}/status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ disabled }),
+      },
+    ),
 };
