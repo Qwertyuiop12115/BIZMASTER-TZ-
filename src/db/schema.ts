@@ -17,14 +17,24 @@ const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   },
 });
 
-export const users = pgTable('users', {
-  id: serial('id').primaryKey(),
-  uid: text('uid').notNull().unique(),
-  email: text('email').notNull(),
-  fullName: text('full_name').notNull().default(''),
-  preferredLanguage: text('preferred_language').notNull().default('en'), // 'en' | 'sw'
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+export const users = pgTable(
+  'users',
+  {
+    id: serial('id').primaryKey(),
+    uid: text('uid').notNull().unique(),
+    email: text('email').notNull(),
+    phone: text('phone').notNull().default(''),
+    phoneNormalized: text('phone_normalized'),
+    fullName: text('full_name').notNull().default(''),
+    preferredLanguage: text('preferred_language').notNull().default('sw'), // 'sw' | 'en'
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('users_phone_normalized_uidx')
+      .on(table.phoneNormalized)
+      .where(sql`${table.phoneNormalized} IS NOT NULL AND ${table.phoneNormalized} <> ''`),
+  ],
+);
 
 export const businesses = pgTable(
   'businesses',

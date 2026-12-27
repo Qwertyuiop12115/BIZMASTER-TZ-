@@ -1,53 +1,39 @@
 interface LogoProps {
   variant?: 'dark' | 'light';
   showMark?: boolean;
+  size?: 'sm' | 'md' | 'lg';
   className?: string;
 }
 
 export function BizmasterLogo({
   variant = 'dark',
   showMark = true,
+  size = 'md',
   className = '',
 }: LogoProps) {
   const isLight = variant === 'light';
+  const imgSize =
+    size === 'lg' ? 'h-11 w-11' : size === 'sm' ? 'h-7 w-7' : 'h-8 w-8';
+  const textSize =
+    size === 'lg' ? 'text-[20px]' : size === 'sm' ? 'text-[15px]' : 'text-[17px]';
+
   return (
     <span className={`inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 ${className}`}>
       {showMark && (
-        <svg
-          width="28"
-          height="28"
-          viewBox="0 0 32 32"
-          fill="none"
-          aria-hidden="true"
-          className="shrink-0"
-        >
-          <rect
-            width="32"
-            height="32"
-            rx="8"
-            fill={isLight ? '#059669' : '#0B1F3A'}
-          />
-          <path
-            d="M8.5 21.5V15.5H12.2V21.5H8.5ZM14.1 21.5V11.5H17.8V21.5H14.1ZM19.7 21.5V8.5H23.5V21.5H19.7Z"
-            fill={isLight ? '#FFFFFF' : '#10B981'}
-          />
-          <rect
-            x="8.5"
-            y="23.2"
-            width="15"
-            height="1.8"
-            rx="0.9"
-            fill="#FFFFFF"
-            fillOpacity={isLight ? '0.9' : '0.85'}
-          />
-        </svg>
+        <img
+          src="/pwa-192x192.png"
+          alt="BIZMASTER TZ"
+          className={`${imgSize} shrink-0 rounded-full object-cover ring-1 ${
+            isLight ? 'ring-[#84CC16]/40' : 'ring-[#051328]/15'
+          }`}
+        />
       )}
-      <span
-        className={`font-display text-[17px] font-bold tracking-tight ${
-          isLight ? 'text-white' : 'text-[#0B1F3A]'
-        }`}
-      >
-        BIZMASTER TZ
+      <span className={`font-display ${textSize} font-extrabold tracking-tight`}>
+        <span className={isLight ? 'text-white' : 'text-[#051328]'}>BIZ</span>
+        <span className={isLight ? 'text-[#84CC16]' : 'text-[#4D7C0F]'}>MASTER</span>
+        <span className={`ml-1 font-bold ${isLight ? 'text-white/90' : 'text-[#051328]'}`}>
+          TZ
+        </span>
       </span>
     </span>
   );

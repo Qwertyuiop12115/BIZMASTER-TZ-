@@ -10,6 +10,7 @@ import { useI18n } from '../lib/i18nContext';
 interface BusinessSetupPageProps {
   userEmail: string;
   userName: string;
+  userPhone?: string;
   isAdmin?: boolean;
   onOpenAdmin?: () => void;
   onComplete: (business: BusinessRecord, subscription: SubscriptionRecord) => void;
@@ -22,6 +23,7 @@ const ALLOWED_MIME = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 export function BusinessSetupPage({
   userEmail,
   userName,
+  userPhone = '',
   isAdmin = false,
   onOpenAdmin,
   onComplete,
@@ -30,7 +32,7 @@ export function BusinessSetupPage({
   const { t, formatBusinessCategory, formatServerMessage } = useI18n();
   const [name, setName] = useState('');
   const [category, setCategory] = useState<string>(BUSINESS_CATEGORIES[0]);
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState(userPhone);
   const [location, setLocation] = useState('');
   const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -258,7 +260,7 @@ export function BusinessSetupPage({
             <button
               type="submit"
               disabled={saving}
-              className="w-full rounded-lg bg-[#047857] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#065f46] disabled:opacity-60 sm:w-auto whitespace-nowrap shrink-0"
+              className="w-full rounded-xl bg-[#051328] px-6 py-2.5 text-sm font-extrabold text-[#84CC16] transition-colors hover:bg-[#0B1F3A] disabled:opacity-60 sm:w-auto whitespace-nowrap shrink-0"
             >
               {saving ? t.common.savingWorkspace : t.setup.completeButton}
             </button>

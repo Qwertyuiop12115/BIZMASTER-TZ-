@@ -991,7 +991,7 @@ export function AdminDashboard({
                                 {u.planCode ? formatPlanName(u.planCode) : t.common.noData}
                               </td>
                               <td className="px-5 py-3.5 font-mono text-xs uppercase text-slate-600">
-                                {u.preferredLanguage || 'en'}
+                                {u.preferredLanguage || 'sw'}
                               </td>
                               <td className="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap tabular-nums">
                                 {formatDate(u.createdAt)}

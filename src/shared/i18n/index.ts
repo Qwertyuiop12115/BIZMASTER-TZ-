@@ -2,7 +2,13 @@ import { en, type TranslationDictionary } from './en';
 import { sw } from './sw';
 import { DEFAULT_LANGUAGE, isLanguage, type Language } from './types';
 
-export { DEFAULT_LANGUAGE, LANGUAGE_STORAGE_KEY, SUPPORTED_LANGUAGES, isLanguage } from './types';
+export {
+  DEFAULT_LANGUAGE,
+  LANGUAGE_CONFIRMED_KEY,
+  LANGUAGE_STORAGE_KEY,
+  SUPPORTED_LANGUAGES,
+  isLanguage,
+} from './types';
 export type { Language, TranslationDictionary };
 
 export const TRANSLATIONS: Record<Language, TranslationDictionary> = {

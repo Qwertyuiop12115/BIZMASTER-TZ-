@@ -14,6 +14,7 @@ export interface UserProfile {
   uid: string;
   email: string;
   fullName: string;
+  phone?: string;
   preferredLanguage?: 'en' | 'sw';
   createdAt: string;
 }
@@ -504,11 +505,27 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
 
 export const api = {
   getMe: () => requestJson<SessionPayload>('/api/me'),
-  updateProfile: (fullName: string) =>
+  updateProfile: (fullName: string, phone?: string) =>
     requestJson<{ user: UserProfile }>('/api/me/profile', {
       method: 'PATCH',
-      body: JSON.stringify({ fullName }),
+      body: JSON.stringify(phone !== undefined ? { fullName, phone } : { fullName }),
     }),
+  loginWithPhone: async (phone: string, password: string): Promise<{ customToken: string }> => {
+    const response = await fetch('/api/auth/login-phone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone, password }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || typeof data?.customToken !== 'string') {
+      throw new Error(
+        typeof data?.error === 'string'
+          ? data.error
+          : 'Namba ya simu au nenosiri si sahihi.',
+      );
+    }
+    return { customToken: data.customToken };
+  },
   updateLanguage: (language: 'en' | 'sw') =>
     requestJson<{ user: UserProfile }>('/api/me/language', {
       method: 'PATCH',
@@ -913,6 +930,20 @@ export const api = {
       message: string;
     }>(`/api/payments/stakaba/${paymentId}/cancel`, {
       method: 'POST',
+    }),
+
+  submitManualHaloPesaPayment: (payload: {
+    planCode: 'basic' | 'standard' | 'premium';
+    durationMonths: number;
+    senderPhone: string;
+    transactionReference: string;
+  }) =>
+    requestJson<{
+      payment: SubscriptionPaymentRecord;
+      message: string;
+    }>('/api/subscription/manual-halopesa', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   getTutorials: () => requestJson<TutorialsPayload>('/api/tutorials'),

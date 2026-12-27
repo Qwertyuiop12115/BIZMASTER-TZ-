@@ -95,6 +95,21 @@ export async function getOrCreateUser(
   }
 }
 
+export function normalizeTzPhoneForAuth(input: string): string | null {
+  const digits = input.replace(/[^\d]/g, '');
+  let normalized = '';
+  if (digits.startsWith('255') && digits.length === 12) {
+    normalized = digits;
+  } else if (digits.startsWith('0') && digits.length === 10) {
+    normalized = `255${digits.slice(1)}`;
+  } else if ((digits.startsWith('6') || digits.startsWith('7')) && digits.length === 9) {
+    normalized = `255${digits}`;
+  } else {
+    return null;
+  }
+  return /^255[67]\d{8}$/.test(normalized) ? normalized : null;
+}
+
 export async function updateUserFullName(userId: number, fullName: string) {
   try {
     const updated = await db
@@ -105,6 +120,43 @@ export async function updateUserFullName(userId: number, fullName: string) {
     return updated[0] ?? null;
   } catch (error) {
     wrapDbError('updateUserFullName', error);
+  }
+}
+
+export async function updateUserPhone(userId: number, rawPhone: string) {
+  const cleanPhone = rawPhone.trim();
+  const normalized = cleanPhone ? normalizeTzPhoneForAuth(cleanPhone) : null;
+  if (cleanPhone && !normalized) {
+    throw new Error('Weka namba sahihi ya simu ya Tanzania (mf. 0712345678 au +255712345678).');
+  }
+  if (normalized) {
+    const conflict = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.phoneNormalized, normalized), ne(users.id, userId)))
+      .limit(1);
+    if (conflict[0]) {
+      throw new Error('Namba hii ya simu tayari inatumika na akaunti nyingine.');
+    }
+  }
+  const updated = await db
+    .update(users)
+    .set({ phone: cleanPhone, phoneNormalized: normalized })
+    .where(eq(users.id, userId))
+    .returning();
+  return updated[0] ?? null;
+}
+
+export async function getUserByNormalizedPhone(phoneNormalized: string) {
+  try {
+    const rows = await db
+      .select()
+      .from(users)
+      .where(eq(users.phoneNormalized, phoneNormalized))
+      .limit(1);
+    return rows[0] ?? null;
+  } catch (error) {
+    wrapDbError('getUserByNormalizedPhone', error);
   }
 }
 

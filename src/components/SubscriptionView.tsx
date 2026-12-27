@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
   Clock,
+  Copy,
   CreditCard,
+  MessageCircle,
   RefreshCw,
   ShieldCheck,
   Smartphone,
@@ -56,6 +58,17 @@ export function SubscriptionView({
     type: 'success' | 'info' | 'error';
     text: string;
   } | null>(null);
+  const [copiedNumber, setCopiedNumber] = useState(false);
+
+  const handleCopyHaloPesa = async () => {
+    try {
+      await navigator.clipboard.writeText('0616085714');
+      setCopiedNumber(true);
+      window.setTimeout(() => setCopiedNumber(false), 2500);
+    } catch {
+      setCopiedNumber(false);
+    }
+  };
 
   const loadBillingData = useCallback(async () => {
     setLoadingHistory(true);
@@ -295,17 +308,66 @@ export function SubscriptionView({
           </div>
         </div>
 
-        <div className="mt-5 flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-950">
-          <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-[#047857]" />
+        <div className="mt-5 flex items-start gap-3 rounded-xl border border-[#65A30D]/30 bg-[#F7FEE7] px-4 py-3 text-sm text-[#051328]">
+          <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-[#4D7C0F]" />
           <p>
             {gatewayStatus.mode === 'live'
               ? isSw
-                ? 'Malipo ya simu (HaloPesa, M-Pesa, Mixx by Yas / Tigo Pesa na Airtel Money) yameunganishwa moja kwa moja kupitia Stakaba Live. Utapokea ujumbe wa PIN kwenye simu yako na mpango utawaka automatic baada ya seva kuthibitisha.'
-                : 'Mobile Money payments (HaloPesa, M-Pesa, Mixx by Yas / Tigo Pesa, and Airtel Money) are live via Stakaba. Approve the STK/USSD PIN prompt on your phone and your plan activates automatically after server verification.'
+                ? 'Malipo ni kwa simu pekee (HaloPesa, M-Pesa, Mixx by Yas / Tigo Pesa na Airtel Money). Kupitia Stakaba Live, mpango unawaka AUTOMATIC mara tu unapoweka PIN na seva ikathibitisha.'
+                : 'Payments are Mobile Money only (HaloPesa, M-Pesa, Mixx by Yas / Tigo Pesa, Airtel Money). Via Stakaba Live, your plan activates AUTOMATICALLY right after server verification.'
               : isSw
-                ? 'Malipo ya simu (HaloPesa, M-Pesa, Mixx by Yas / Tigo Pesa na Airtel Money) yameunganishwa kupitia Stakaba Sandbox. Hii ni hali ya majaribio — hakuna pesa halisi inayokatwa. Mpango unawashwa tu baada ya seva kuthibitisha malipo.'
-                : 'Mobile Money payments (HaloPesa, M-Pesa, Mixx by Yas / Tigo Pesa, and Airtel Money) are connected via Stakaba Sandbox. This is test mode — no real funds are charged. Plans activate only after server-side verification.'}
+                ? 'Malipo ni kwa simu pekee (HaloPesa, M-Pesa, Mixx by Yas / Tigo Pesa na Airtel Money). Njia ya automatic (bila uthibitisho wa admin) inafanya kazi kupitia Stakaba Live, au unaweza kutuma moja kwa moja kwenda HaloPesa 0616085714 hapo chini.'
+                : 'Payments are Mobile Money only (HaloPesa, M-Pesa, Mixx by Yas / Tigo Pesa, Airtel Money). Instant automatic activation works via Stakaba Live, or transfer directly to HaloPesa 0616085714 below.'}
           </p>
+        </div>
+
+        {/* Official Direct HaloPesa Receiving Card */}
+        <div className="mt-4 rounded-2xl bg-[#051328] p-5 text-white shadow-sm">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#84CC16]">
+                {isSw ? 'Malipo ya Moja kwa Moja · HaloPesa' : 'Direct HaloPesa Transfer'}
+              </p>
+              <p className="mt-1.5 font-mono text-2xl font-extrabold tracking-wide text-white tabular-nums">
+                0616085714
+              </p>
+              <p className="mt-0.5 text-sm font-semibold text-slate-200">
+                AHMADI SEIF ATHUMANI
+              </p>
+              <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-slate-300">
+                {isSw
+                  ? 'Baada ya kutuma pesa, bonyeza "Lipia" kwenye mpango unaoutaka kisha chagua "HaloPesa 0616085714" kuweka kumbukumbu ya SMS (inahifadhiwa kama Pending). Kisha tuma uthibitisho WhatsApp.'
+                  : 'After sending funds, tap "Pay" on your chosen plan and select "HaloPesa 0616085714" to submit your SMS reference (saved as Pending), then send confirmation via WhatsApp.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleCopyHaloPesa()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#84CC16] px-4 py-2.5 text-xs font-extrabold text-[#051328] transition-colors hover:bg-[#9BE02C] whitespace-nowrap"
+              >
+                {copiedNumber ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                {copiedNumber
+                  ? isSw
+                    ? 'Imenakiliwa!'
+                    : 'Copied!'
+                  : isSw
+                    ? 'Nakili Namba'
+                    : 'Copy Number'}
+              </button>
+              <a
+                href={`https://wa.me/255616085714?text=${encodeURIComponent(
+                  `Habari BIZMASTER TZ, nataka kulipia mpango wa usajili kupitia HaloPesa (0616085714).`,
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#16A34A] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#15803D] whitespace-nowrap"
+              >
+                <MessageCircle className="h-4 w-4" />
+                {isSw ? 'WhatsApp Msaada' : 'WhatsApp Support'}
+              </a>
+            </div>
+          </div>
         </div>
 
         {pendingPlan && (
@@ -394,10 +456,10 @@ export function SubscriptionView({
                     onClick={() =>
                       setCheckoutPlan(plan.code as 'basic' | 'standard' | 'premium')
                     }
-                    className={`w-full inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    className={`w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
                       plan.highlighted
-                        ? 'bg-[#0B1F3A] text-white hover:bg-[#132C50]'
-                        : 'bg-[#047857] text-white hover:bg-[#065f46]'
+                        ? 'bg-[#051328] text-[#84CC16] hover:bg-[#0B1F3A]'
+                        : 'bg-[#65A30D] text-[#051328] hover:bg-[#84CC16]'
                     }`}
                   >
                     <Smartphone className="h-4 w-4" />

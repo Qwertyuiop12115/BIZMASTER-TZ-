@@ -224,50 +224,146 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
-      {/* Header row */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-[#0B1F3A]">
-            {isSw ? 'Muhtasari wa Leo' : t.dashboard.title}
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            {todayDisplay} · {currentPlanName}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          {!isCashier && (
+      {/* Deep Navy Hero Summary Card — sleek, instant clarity */}
+      <section className="overflow-hidden rounded-2xl bg-gradient-to-br from-[#051328] via-[#0B1F3A] to-[#0E2849] p-5 text-white shadow-lg shadow-[#051328]/15 sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-xs font-medium text-[#84CC16]">
+              {todayDisplay} · {currentPlanName}
+            </p>
+            <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+              {isSw ? 'Muhtasari wa Leo' : t.dashboard.title}
+            </h1>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {!isCashier && (
+              <button
+                type="button"
+                onClick={() => setClosingOpen(true)}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/20 whitespace-nowrap shrink-0"
+              >
+                <Wallet className="h-4 w-4 text-[#84CC16]" />
+                {isSw ? 'Funga Hesabu' : 'Close Day'}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setClosingOpen(true)}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-semibold text-[#047857] transition-colors hover:bg-emerald-100 whitespace-nowrap shrink-0"
+              onClick={() => void load()}
+              aria-label={t.common.refresh}
+              className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-white/20 bg-white/5 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-white/15 whitespace-nowrap shrink-0"
             >
-              <Wallet className="h-4 w-4" />
-              {isSw ? 'Funga Hesabu' : 'Close Day'}
+              <RefreshCw className="h-4 w-4" />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-[#0B1F3A] transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
-          >
-            <RefreshCw className="h-4 w-4" />
-            {t.common.refresh}
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('sales')}
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-[#047857] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#065f46] whitespace-nowrap shrink-0"
-          >
-            <Plus className="h-4 w-4" />
-            {isSw ? 'Rekodi Mauzo' : t.dashboard.recordSale}
-          </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('sales')}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#84CC16] px-4 py-2 text-sm font-extrabold text-[#051328] transition-colors hover:bg-[#9BE02C] whitespace-nowrap shrink-0"
+            >
+              <Plus className="h-4 w-4 stroke-[2.5]" />
+              {isSw ? 'Uza Haraka' : t.dashboard.recordSale}
+            </button>
+          </div>
         </div>
-      </div>
 
-      {/* Business Makini-style one-tap quick actions */}
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-xl bg-white/10 p-4 backdrop-blur-sm border border-white/10">
+            <p className="text-xs font-medium text-slate-300">
+              {isSw ? 'Mauzo ya Leo' : "Today's Sales"}
+            </p>
+            <p className="mt-1.5 font-mono text-2xl font-bold text-white tabular-nums">
+              {formatTZS(todaySales)}
+            </p>
+            <p className="mt-1 text-xs text-slate-300">
+              {isSw
+                ? `${todaySalesCount} leo · Jumla: ${formatCompactTZS(summary?.totalSales ?? 0)}`
+                : `${todaySalesCount} today · All: ${formatCompactTZS(summary?.totalSales ?? 0)}`}
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-white/10 p-4 backdrop-blur-sm border border-white/10">
+            <p className="text-xs font-medium text-slate-300">
+              {isCashier
+                ? isSw
+                  ? 'Matumizi ya Leo'
+                  : "Today's Expenses"
+                : isSw
+                  ? 'Faida ya Leo'
+                  : "Today's Net Profit"}
+            </p>
+            <p
+              className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
+                isCashier
+                  ? 'text-white'
+                  : todayProfit < 0
+                    ? 'text-red-300'
+                    : 'text-[#84CC16]'
+              }`}
+            >
+              {formatTZS(isCashier ? todayExpenses : todayProfit)}
+            </p>
+            <p className="mt-1 text-xs text-slate-300">
+              {isCashier
+                ? isSw
+                  ? `Mauzo leo: ${todaySalesCount}`
+                  : `Sales today: ${todaySalesCount}`
+                : isSw
+                  ? `Matumizi leo: ${formatTZS(todayExpenses)}`
+                  : `Expenses: ${formatTZS(todayExpenses)}`}
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-white/10 p-4 backdrop-blur-sm border border-white/10">
+            <p className="text-xs font-medium text-slate-300">
+              {isSw ? 'Madeni ya Wateja' : 'Customer Debts'}
+            </p>
+            <p
+              className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
+                (summary?.totalCustomerDebt ?? 0) > 0 ? 'text-amber-300' : 'text-white'
+              }`}
+            >
+              {formatTZS(summary?.totalCustomerDebt ?? 0)}
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate('debts')}
+              className="mt-1 text-xs font-semibold text-[#84CC16] hover:underline"
+            >
+              {isSw ? 'Fuatilia madeni →' : 'Collect payments →'}
+            </button>
+          </div>
+
+          <div className="rounded-xl bg-white/10 p-4 backdrop-blur-sm border border-white/10">
+            <p className="text-xs font-medium text-slate-300">
+              {isCashier
+                ? isSw
+                  ? 'Bidhaa Zilizopo'
+                  : 'Stock Units'
+                : isSw
+                  ? 'Thamani ya Stoo'
+                  : 'Stock Value (Cost)'}
+            </p>
+            <p className="mt-1.5 font-mono text-2xl font-bold text-white tabular-nums">
+              {isCashier
+                ? `${totalUnitsInStock} ${isSw ? 'vitu' : 'units'}`
+                : formatTZS(inventoryValue)}
+            </p>
+            <p className="mt-1 text-xs text-slate-300">
+              {isCashier
+                ? isSw
+                  ? `Aina ${summary?.totalProducts ?? 0}${outOfStockCount > 0 ? ` · Zimeisha ${outOfStockCount}` : ''}`
+                  : `${summary?.totalProducts ?? 0} SKUs${outOfStockCount > 0 ? ` · ${outOfStockCount} out` : ''}`
+                : isSw
+                  ? `Aina ${summary?.totalProducts ?? 0}${currentPlan.productLimit !== null ? `/${currentPlan.productLimit}` : ''} · Stoo ${totalUnitsInStock}`
+                  : `${summary?.totalProducts ?? 0}${currentPlan.productLimit !== null ? `/${currentPlan.productLimit}` : ''} SKUs · ${totalUnitsInStock} units`}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* One-tap Quick Actions Grid */}
       <section aria-label={isSw ? 'Vitendo vya haraka' : 'Quick actions'}>
         <div
-          className={`grid grid-cols-2 gap-2.5 sm:grid-cols-3 ${
+          className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${
             isCashier ? 'lg:grid-cols-4' : 'lg:grid-cols-5'
           }`}
         >
@@ -278,15 +374,15 @@ export function DashboardView({
                 key={action.id}
                 type="button"
                 onClick={() => onNavigate(action.id)}
-                className={`flex min-h-[56px] items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-semibold transition-colors ${
+                className={`flex min-h-[58px] items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-semibold shadow-sm transition-all hover:-translate-y-0.5 ${
                   action.primary
-                    ? 'bg-[#0B1F3A] text-white hover:bg-[#132f57]'
-                    : 'border border-slate-200 bg-white text-[#0B1F3A] hover:border-[#047857]/40 hover:bg-emerald-50/40'
+                    ? 'bg-[#051328] text-white hover:bg-[#0B1F3A]'
+                    : 'border border-slate-200/80 bg-white text-[#051328] hover:border-[#65A30D]/50 hover:bg-[#F7FEE7]'
                 }`}
               >
                 <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                    action.primary ? 'bg-[#10B981]/20 text-[#10B981]' : 'bg-slate-100 text-[#047857]'
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                    action.primary ? 'bg-[#84CC16] text-[#051328]' : 'bg-[#F7FEE7] text-[#3F6212]'
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -304,100 +400,6 @@ export function DashboardView({
 
       {summary && (
         <>
-          {/* Hero Daily KPI strip — today's real heartbeat */}
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <p className="text-xs font-medium text-slate-500">
-                {isSw ? 'Mauzo ya Leo' : "Today's Sales"}
-              </p>
-              <p className="mt-2 font-mono text-2xl font-semibold text-[#0B1F3A] tabular-nums">
-                {formatTZS(todaySales)}
-              </p>
-              <p className="mt-2 text-xs text-slate-500">
-                {isSw
-                  ? `${todaySalesCount} leo · Jumla yote: ${formatCompactTZS(summary.totalSales)}`
-                  : `${todaySalesCount} today · Lifetime: ${formatCompactTZS(summary.totalSales)}`}
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <p className="text-xs font-medium text-slate-500">
-                {isCashier
-                  ? isSw
-                    ? 'Matumizi ya Leo'
-                    : "Today's Expenses"
-                  : isSw
-                    ? 'Faida ya Leo (baada ya matumizi)'
-                    : "Today's Net Profit"}
-              </p>
-              <p
-                className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${
-                  isCashier
-                    ? 'text-[#0B1F3A]'
-                    : todayProfit < 0
-                      ? 'text-red-700'
-                      : 'text-[#047857]'
-                }`}
-              >
-                {formatTZS(isCashier ? todayExpenses : todayProfit)}
-              </p>
-              <p className="mt-2 text-xs text-slate-500">
-                {isCashier
-                  ? isSw
-                    ? 'Idadi ya mauzo ya leo: ' + todaySalesCount
-                    : `Sales recorded today: ${todaySalesCount}`
-                  : isSw
-                    ? `Matumizi leo: ${formatTZS(todayExpenses)}`
-                    : `Today's expenses: ${formatTZS(todayExpenses)}`}
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <p className="text-xs font-medium text-slate-500">
-                {isSw ? 'Madeni ya Wateja' : 'Customer Debts'}
-              </p>
-              <p
-                className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${
-                  summary.totalCustomerDebt > 0 ? 'text-amber-700' : 'text-[#0B1F3A]'
-                }`}
-              >
-                {formatTZS(summary.totalCustomerDebt)}
-              </p>
-              <button
-                type="button"
-                onClick={() => onNavigate('debts')}
-                className="mt-2 text-xs font-medium text-[#047857] hover:underline"
-              >
-                {isSw ? 'Fuatilia na pokea malipo →' : 'Collect payments →'}
-              </button>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <p className="text-xs font-medium text-slate-500">
-                {isCashier
-                  ? isSw
-                    ? 'Hali ya Stoo (Bidhaa)'
-                    : 'Stock Summary'
-                  : isSw
-                    ? 'Thamani ya Stoo (Bei ya Kununua)'
-                    : 'Stock Value (At Cost)'}
-              </p>
-              <p className="mt-2 font-mono text-2xl font-semibold text-[#0B1F3A] tabular-nums">
-                {isCashier
-                  ? `${totalUnitsInStock} ${isSw ? 'vitu' : 'units'}`
-                  : formatTZS(inventoryValue)}
-              </p>
-              <p className="mt-2 text-xs text-slate-500">
-                {isCashier
-                  ? isSw
-                    ? `Aina ${summary.totalProducts}${outOfStockCount > 0 ? ` · Zimeisha ${outOfStockCount}` : ''}`
-                    : `${summary.totalProducts} SKUs${outOfStockCount > 0 ? ` · ${outOfStockCount} out` : ''}`
-                  : isSw
-                    ? `Aina ${summary.totalProducts}${currentPlan.productLimit !== null ? `/${currentPlan.productLimit}` : ''} · Idadi ${totalUnitsInStock}${outOfStockCount > 0 ? ` · Zimeisha ${outOfStockCount}` : ''}`
-                    : `${summary.totalProducts}${currentPlan.productLimit !== null ? `/${currentPlan.productLimit}` : ''} SKUs · ${totalUnitsInStock} units${outOfStockCount > 0 ? ` · ${outOfStockCount} out` : ''}`}
-              </p>
-            </div>
-          </div>
 
           {/* Lifetime summary bar — clean, unboxed editorial strip */}
           <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50/80 px-5 py-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -443,11 +445,11 @@ export function DashboardView({
                 </div>
                 <div className="flex items-center gap-4 text-xs text-slate-600">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="inline-block h-2.5 w-2.5 rounded-sm bg-[#047857]" />
+                    <span className="inline-block h-2.5 w-2.5 rounded-sm bg-[#65A30D]" />
                     {t.dashboard.salesLegend}
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="inline-block h-2.5 w-2.5 rounded-sm bg-[#0B1F3A]" />
+                    <span className="inline-block h-2.5 w-2.5 rounded-sm bg-[#051328]" />
                     {t.dashboard.expensesLegend}
                   </span>
                 </div>
@@ -496,14 +498,14 @@ export function DashboardView({
                       <Bar
                         dataKey="sales"
                         name={t.dashboard.salesLegend}
-                        fill="#047857"
-                        radius={[4, 4, 0, 0]}
+                        fill="#65A30D"
+                        radius={[6, 6, 0, 0]}
                       />
                       <Bar
                         dataKey="expenses"
                         name={t.dashboard.expensesLegend}
-                        fill="#0B1F3A"
-                        radius={[4, 4, 0, 0]}
+                        fill="#051328"
+                        radius={[6, 6, 0, 0]}
                       />
                     </BarChart>
                   </ResponsiveContainer>
@@ -605,7 +607,7 @@ export function DashboardView({
                           </div>
                           <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
                             <div
-                              className="h-full rounded-full bg-[#047857]"
+                              className="h-full rounded-full bg-[#65A30D]"
                               style={{ width: `${Math.max(4, pct)}%` }}
                             />
                           </div>

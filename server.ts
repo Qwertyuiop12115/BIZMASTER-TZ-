@@ -32,6 +32,7 @@ import {
   getDashboardSummary,
   getOrCreateUser,
   getProductByBarcode,
+  getUserByNormalizedPhone,
   importProductsBatch,
   inviteStaffMember,
   listCustomers,
@@ -40,6 +41,7 @@ import {
   listSales,
   listStaffMembers,
   listSuppliers,
+  normalizeTzPhoneForAuth,
   recordCustomerDebtPayment,
   removeStaffMember,
   restockProductAtomic,
@@ -52,7 +54,9 @@ import {
   updateSupplier,
   updateUserFullName,
   updateUserLanguage,
+  updateUserPhone,
 } from './src/db/service.ts';
+import { adminAuth } from './src/lib/firebase-admin.ts';
 import {
   approvePendingUpgrade,
   deleteAdminBroadcast,
@@ -119,6 +123,7 @@ import {
 import {
   attachStakabaReference,
   cancelPendingStakabaPayment,
+  createManualHaloPesaPayment,
   createPendingStakabaPayment,
   listBusinessSubscriptionPayments,
   markStakabaPaymentFailedLocal,
@@ -312,11 +317,91 @@ app.get('/api/me', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
+// --- Phone + Password Login (No email enumeration, returns Firebase Custom Token) ---
+const phoneLoginRateMap = new Map<string, { count: number; resetAt: number }>();
+
+app.post('/api/auth/login-phone', async (req, res) => {
+  const clientIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local')
+    .split(',')[0]
+    .trim();
+  const now = Date.now();
+  const entry = phoneLoginRateMap.get(clientIp);
+  if (entry && entry.resetAt > now && entry.count >= 15) {
+    res.status(429).json({
+      error: 'Umejaribu mara nyingi mno. Tafadhali subiri dakika chache kisha jaribu tena.',
+    });
+    return;
+  }
+  if (!entry || entry.resetAt <= now) {
+    phoneLoginRateMap.set(clientIp, { count: 1, resetAt: now + 10 * 60 * 1000 });
+  } else {
+    entry.count += 1;
+  }
+
+  const parsed = z
+    .object({
+      phone: z.string().trim().min(6).max(30),
+      password: z.string().min(1).max(200),
+    })
+    .safeParse(req.body);
+
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Weka namba ya simu na nenosiri sahihi.' });
+    return;
+  }
+
+  const normalizedPhone = normalizeTzPhoneForAuth(parsed.data.phone);
+  if (!normalizedPhone) {
+    res.status(401).json({ error: 'Namba ya simu au nenosiri si sahihi.' });
+    return;
+  }
+
+  try {
+    const user = await getUserByNormalizedPhone(normalizedPhone);
+    if (!user || !user.email) {
+      res.status(401).json({ error: 'Namba ya simu au nenosiri si sahihi.' });
+      return;
+    }
+
+    // Verify password server-side against Firebase Identity Toolkit (never expose user email!)
+    const verifyRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: user.email,
+          password: parsed.data.password,
+          returnSecureToken: false,
+        }),
+      },
+    );
+
+    if (!verifyRes.ok) {
+      res.status(401).json({ error: 'Namba ya simu au nenosiri si sahihi.' });
+      return;
+    }
+
+    const customToken = await adminAuth.createCustomToken(user.uid);
+    res.json({ customToken });
+  } catch (error) {
+    console.error('POST /api/auth/login-phone failed:', error);
+    res.status(500).json({
+      error: 'Imeshindikana kuingia kwa namba ya simu kwa sasa. Jaribu kutumia barua pepe.',
+    });
+  }
+});
+
 app.patch('/api/me/profile', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const parsed = z.object({ fullName: z.string().trim().min(2).max(120) }).safeParse(req.body);
+    const parsed = z
+      .object({
+        fullName: z.string().trim().min(2).max(120),
+        phone: z.string().trim().max(30).optional(),
+      })
+      .safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid name.' });
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid profile details.' });
       return;
     }
     const user = await getOrCreateUser(
@@ -325,11 +410,23 @@ app.patch('/api/me/profile', requireAuth, async (req: AuthRequest, res) => {
       parsed.data.fullName,
       Boolean(req.user!.email_verified),
     );
-    const updated = await updateUserFullName(user.id, parsed.data.fullName);
+    let updated = await updateUserFullName(user.id, parsed.data.fullName);
+    if (parsed.data.phone !== undefined) {
+      updated = await updateUserPhone(user.id, parsed.data.phone);
+    }
     res.json({ user: updated });
   } catch (error) {
+    const status =
+      error && typeof error === 'object' && 'status' in error
+        ? Number((error as { status: number }).status)
+        : 500;
     console.error('PATCH /api/me/profile failed:', error);
-    res.status(500).json({ error: 'Unable to update your profile.' });
+    res.status(status >= 400 && status < 600 ? status : 500).json({
+      error:
+        error instanceof Error && status < 500
+          ? error.message
+          : 'Unable to update your profile.',
+    });
   }
 });
 
@@ -1731,6 +1828,61 @@ app.get('/api/subscription/payments', requireAuth, async (req: AuthRequest, res)
   } catch (error) {
     console.error('GET /api/subscription/payments failed:', error);
     res.status(500).json({ error: 'Unable to load payment history.' });
+  }
+});
+
+// Direct HaloPesa transfer submission (0616085714 · AHMADI SEIF ATHUMANI)
+// Strictly stored as PENDING — never self-activates without verified server confirmation.
+const manualHaloPesaSchema = z.object({
+  planCode: z.enum(['basic', 'standard', 'premium']),
+  durationMonths: z.coerce.number().int().min(1).max(12).default(1),
+  senderPhone: z.string().trim().min(9, 'Weka namba ya simu uliyotumia kulipa.').max(25),
+  transactionReference: z
+    .string()
+    .trim()
+    .min(4, 'Weka kumbukumbu (Transaction ID) kutoka SMS ya HaloPesa.')
+    .max(80),
+});
+
+app.post('/api/subscription/manual-halopesa', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const ctx = await resolveBusinessContext(req, res);
+    if (!ctx || !requireOwner(ctx, res)) return;
+
+    const parsed = manualHaloPesaSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message ?? 'Taarifa za malipo ya HaloPesa si sahihi.',
+      });
+      return;
+    }
+
+    const payment = await createManualHaloPesaPayment({
+      businessId: ctx.business.id,
+      subscriptionId: ctx.subscription.id,
+      userEmail: req.user!.email ?? '',
+      planCode: parsed.data.planCode,
+      durationMonths: parsed.data.durationMonths,
+      senderPhone: parsed.data.senderPhone,
+      transactionReference: parsed.data.transactionReference,
+    });
+
+    await setPendingUpgradePlan(ctx.business.id, parsed.data.planCode);
+
+    res.status(201).json({
+      payment,
+      message:
+        'Taarifa za malipo ya HaloPesa zimehifadhiwa (Pending). Tuma uthibitisho WhatsApp (+255616085714) kwa uanzishaji wa haraka.',
+    });
+  } catch (error) {
+    const status = error instanceof StakabaError ? error.status : 500;
+    console.error('POST /api/subscription/manual-halopesa failed:', error);
+    res.status(status).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Imeshindikana kuhifadhi taarifa za malipo ya HaloPesa.',
+    });
   }
 });
 

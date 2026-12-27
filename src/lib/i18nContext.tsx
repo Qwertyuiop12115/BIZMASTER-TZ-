@@ -13,6 +13,7 @@ import {
   getTranslation,
   interpolate,
   isLanguage,
+  LANGUAGE_CONFIRMED_KEY,
   LANGUAGE_STORAGE_KEY,
   type Language,
   type TranslationDictionary,
@@ -23,6 +24,8 @@ import { auth } from './firebase';
 
 interface I18nContextValue {
   language: Language;
+  languageConfirmed: boolean;
+  confirmLanguage: (next: Language) => void;
   t: TranslationDictionary;
   setLanguage: (next: Language) => void;
   syncUserLanguage: (preferred?: string | null) => void;
@@ -47,9 +50,23 @@ interface I18nContextValue {
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
+function readLanguageConfirmed(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return window.localStorage.getItem(LANGUAGE_CONFIRMED_KEY) === '1';
+  } catch {
+    return true;
+  }
+}
+
 function readInitialLanguage(): Language {
   if (typeof window === 'undefined') return DEFAULT_LANGUAGE;
   try {
+    const confirmed = window.localStorage.getItem(LANGUAGE_CONFIRMED_KEY) === '1';
+    if (!confirmed) {
+      // Every brand-new customer ALWAYS starts in Kiswahili first.
+      return DEFAULT_LANGUAGE;
+    }
     const stored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
     if (isLanguage(stored)) return stored;
   } catch {
@@ -67,8 +84,18 @@ function writeStoredLanguage(lang: Language) {
   }
 }
 
+function writeLanguageConfirmed() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LANGUAGE_CONFIRMED_KEY, '1');
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<Language>(readInitialLanguage);
+  const [languageConfirmed, setLanguageConfirmed] = useState<boolean>(readLanguageConfirmed);
   const [savingLanguage, setSavingLanguage] = useState(false);
 
   useEffect(() => {
@@ -80,7 +107,9 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const setLanguage = useCallback((next: Language) => {
     if (!isLanguage(next)) return;
     setLanguageState(next);
+    setLanguageConfirmed(true);
     writeStoredLanguage(next);
+    writeLanguageConfirmed();
 
     // Persist preference for authenticated users so it survives logout/login and devices.
     if (auth.currentUser) {
@@ -94,10 +123,19 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const confirmLanguage = useCallback(
+    (next: Language) => {
+      setLanguage(next);
+    },
+    [setLanguage],
+  );
+
   const syncUserLanguage = useCallback((preferred?: string | null) => {
     if (isLanguage(preferred)) {
       setLanguageState(preferred);
+      setLanguageConfirmed(true);
       writeStoredLanguage(preferred);
+      writeLanguageConfirmed();
     } else {
       setLanguageState(DEFAULT_LANGUAGE);
       writeStoredLanguage(DEFAULT_LANGUAGE);
@@ -118,6 +156,8 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
     return {
       language,
+      languageConfirmed,
+      confirmLanguage,
       t,
       setLanguage,
       syncUserLanguage,
@@ -186,7 +226,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
         return message;
       },
     };
-  }, [language, t, setLanguage, syncUserLanguage, savingLanguage]);
+  }, [language, languageConfirmed, confirmLanguage, t, setLanguage, syncUserLanguage, savingLanguage]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

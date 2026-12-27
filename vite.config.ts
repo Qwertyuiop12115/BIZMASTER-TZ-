@@ -15,7 +15,9 @@ export default defineConfig(() => {
         includeAssets: [
           'favicon.ico',
           'apple-touch-icon.png',
-          'icon.svg',
+          'pwa-96x96.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
           'screenshot-wide.png',
           'screenshot-narrow.png',
         ],
@@ -25,8 +27,8 @@ export default defineConfig(() => {
           short_name: 'BIZMASTER',
           description:
             'Mfumo wa kusimamia mauzo, bidhaa, matumizi, wateja, madeni na ripoti za biashara Tanzania — hufanya kazi hata bila intaneti.',
-          theme_color: '#0B1F3A',
-          background_color: '#0B1F3A',
+          theme_color: '#051328',
+          background_color: '#051328',
           display: 'standalone',
           display_override: ['standalone', 'minimal-ui'],
           orientation: 'portrait-primary',

@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Menu,
+  MessageCircle,
   Package,
   Receipt,
   ShieldCheck,
@@ -101,7 +102,7 @@ export function LandingPage({ onNavigateAuth }: LandingPageProps) {
             <button
               type="button"
               onClick={() => onNavigateAuth('register')}
-              className="whitespace-nowrap shrink-0 rounded-lg bg-[#047857] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#065f46]"
+              className="whitespace-nowrap shrink-0 rounded-xl bg-[#051328] px-4 py-2 text-sm font-bold text-[#84CC16] transition-colors hover:bg-[#0B1F3A]"
             >
               {t.landing.register}
             </button>
@@ -203,7 +204,7 @@ export function LandingPage({ onNavigateAuth }: LandingPageProps) {
                   <button
                     type="button"
                     onClick={() => onNavigateAuth('register')}
-                    className="inline-flex items-center gap-2 rounded-lg bg-[#047857] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#065f46] whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#051328] px-6 py-3 text-sm font-bold text-[#84CC16] transition-colors hover:bg-[#0B1F3A] whitespace-nowrap shrink-0 shadow-sm"
                   >
                     {t.landing.startFreeAccount}
                     <ArrowRight className="h-4 w-4" />
@@ -211,7 +212,7 @@ export function LandingPage({ onNavigateAuth }: LandingPageProps) {
                   <button
                     type="button"
                     onClick={() => onNavigateAuth('login')}
-                    className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-6 py-3 text-sm font-semibold text-[#0B1F3A] transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-6 py-3 text-sm font-semibold text-[#051328] transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
                   >
                     {t.landing.signInDashboard}
                   </button>
@@ -523,7 +524,7 @@ export function LandingPage({ onNavigateAuth }: LandingPageProps) {
         </section>
 
         {/* Bottom CTA */}
-        <section className="bg-[#0B1F3A] text-white">
+        <section className="bg-[#051328] text-white">
           <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-6 px-4 py-14 sm:px-6 md:flex-row md:items-center lg:px-8">
             <div>
               <h2 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
@@ -532,17 +533,28 @@ export function LandingPage({ onNavigateAuth }: LandingPageProps) {
               <p className="mt-2 text-sm text-slate-300">{t.landing.ctaSubtitle}</p>
             </div>
             <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <a
+                href={`https://wa.me/255616085714?text=${encodeURIComponent(
+                  'Habari BIZMASTER TZ, nahitaji maelezo zaidi kuhusu mfumo.',
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-xl border border-[#84CC16]/40 bg-white/5 px-5 py-2.5 text-sm font-semibold text-[#84CC16] transition-colors hover:bg-white/10 whitespace-nowrap shrink-0"
+              >
+                <MessageCircle className="h-4 w-4" />
+                {language === 'sw' ? 'WhatsApp Msaada' : 'WhatsApp Support'}
+              </a>
               <button
                 type="button"
                 onClick={() => onNavigateAuth('login')}
-                className="rounded-lg border border-white/25 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-white/10 whitespace-nowrap shrink-0"
+                className="rounded-xl border border-white/25 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-white/10 whitespace-nowrap shrink-0"
               >
                 {t.landing.login}
               </button>
               <button
                 type="button"
                 onClick={() => onNavigateAuth('register')}
-                className="rounded-lg bg-[#059669] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#047857] whitespace-nowrap shrink-0"
+                className="rounded-xl bg-[#84CC16] px-5 py-2.5 text-sm font-extrabold text-[#051328] transition-colors hover:bg-[#9BE02C] whitespace-nowrap shrink-0"
               >
                 {t.landing.createFreeAccount}
               </button>
@@ -552,7 +564,7 @@ export function LandingPage({ onNavigateAuth }: LandingPageProps) {
       </main>
 
       {/* Quiet Footer */}
-      <footer className="bg-[#061325] text-slate-400">
+      <footer className="bg-[#030C1A] text-slate-400">
         <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-6 px-4 py-10 sm:flex-row sm:items-center sm:px-6 lg:px-8">
           <BizmasterLogo variant="light" />
           <div className="flex flex-wrap items-center gap-6 text-sm">
@@ -567,6 +579,14 @@ export function LandingPage({ onNavigateAuth }: LandingPageProps) {
             </a>
             <a href="#faq" className="hover:text-white">
               {t.landing.faq}
+            </a>
+            <a
+              href="https://wa.me/255616085714"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#84CC16] hover:underline"
+            >
+              WhatsApp: +255 616 085 714
             </a>
             <a href="/privacy" className="hover:text-white">
               {language === 'sw' ? 'Sera ya Faragha' : 'Privacy Policy'}

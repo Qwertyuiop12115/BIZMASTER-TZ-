@@ -3,6 +3,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithCredential,
+  signInWithCustomToken,
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -89,6 +90,11 @@ export async function registerWithEmail(
 
 export async function loginWithEmail(email: string, password: string) {
   const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return credential.user;
+}
+
+export async function loginWithCustomToken(customToken: string) {
+  const credential = await signInWithCustomToken(auth, customToken);
   return credential.user;
 }
 

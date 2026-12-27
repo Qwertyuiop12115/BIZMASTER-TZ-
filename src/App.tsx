@@ -40,6 +40,7 @@ import { PrivacyPolicyPage } from './components/PrivacyPolicyPage';
 import { AlertBanner } from './components/UiPrimitives';
 import { BizmasterLogo } from './components/Logo';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { LanguageWelcomeModal } from './components/LanguageWelcomeModal';
 import { useI18n } from './lib/i18nContext';
 
 type PublicView = 'landing' | 'login' | 'register';
@@ -98,12 +99,14 @@ export default function App() {
   const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
   const isPrivacyRoute = pathname === '/privacy' || pathname.startsWith('/privacy/');
 
-  const loadSession = useCallback(async (pendingFullName?: string) => {
+  const loadSession = useCallback(async (pendingFullName?: string, pendingPhone?: string) => {
     setSessionLoading(true);
     setSessionError(null);
     try {
       if (pendingFullName && pendingFullName.trim().length >= 2) {
-        await api.updateProfile(pendingFullName.trim()).catch(() => undefined);
+        await api
+          .updateProfile(pendingFullName.trim(), pendingPhone?.trim() || undefined)
+          .catch(() => undefined);
       }
       const data = await api.getMe();
       setUserProfile(data.user);
@@ -207,31 +210,37 @@ export default function App() {
             navigatePath('/');
             setPublicView('landing');
           }}
-          onAuthComplete={async (fullName) => {
-            await loadSession(fullName);
+          onAuthComplete={async (fullName, phone) => {
+            await loadSession(fullName, phone);
           }}
         />
       );
     }
     if (publicView === 'login' || publicView === 'register') {
       return (
-        <AuthPage
-          mode={publicView}
-          onSwitchMode={(next) => setPublicView(next)}
-          onBackHome={() => setPublicView('landing')}
-          onAuthComplete={async (fullName) => {
-            await loadSession(fullName);
-          }}
-        />
+        <>
+          <AuthPage
+            mode={publicView}
+            onSwitchMode={(next) => setPublicView(next)}
+            onBackHome={() => setPublicView('landing')}
+            onAuthComplete={async (fullName, phone) => {
+              await loadSession(fullName, phone);
+            }}
+          />
+          <LanguageWelcomeModal />
+        </>
       );
     }
     return (
-      <LandingPage
-        onNavigateAuth={(mode) => {
-          setPublicView(mode);
-          window.scrollTo({ top: 0, behavior: 'auto' });
-        }}
-      />
+      <>
+        <LandingPage
+          onNavigateAuth={(mode) => {
+            setPublicView(mode);
+            window.scrollTo({ top: 0, behavior: 'auto' });
+          }}
+        />
+        <LanguageWelcomeModal />
+      </>
     );
   }
 
@@ -285,6 +294,7 @@ export default function App() {
       <BusinessSetupPage
         userEmail={userProfile?.email || firebaseUser.email || ''}
         userName={userProfile?.fullName || firebaseUser.displayName || ''}
+        userPhone={userProfile?.phone || ''}
         isAdmin={isAdmin}
         onOpenAdmin={() => navigatePath('/admin')}
         onComplete={(newBiz, newSub) => {

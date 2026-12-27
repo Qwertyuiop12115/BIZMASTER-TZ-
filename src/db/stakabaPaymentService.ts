@@ -162,6 +162,74 @@ export async function createPendingStakabaPayment(input: {
   };
 }
 
+/**
+ * Records a direct HaloPesa transfer (0616085714 · AHMADI SEIF ATHUMANI) strictly as PENDING.
+ * Never self-activates subscriptions from client-submitted reference codes.
+ */
+export async function createManualHaloPesaPayment(input: {
+  businessId: number;
+  subscriptionId: number;
+  userEmail: string;
+  planCode: PaidPlanCode;
+  durationMonths: number;
+  senderPhone: string;
+  transactionReference: string;
+}): Promise<SubscriptionPaymentDto> {
+  const planDef = PLAN_BY_CODE[input.planCode];
+  if (!planDef || planDef.priceTzs <= 0) {
+    throw new StakabaError('Chagua mpango sahihi wa kulipia.', 400, 'INVALID_PLAN');
+  }
+
+  const months = Math.min(12, Math.max(1, Math.round(input.durationMonths)));
+  const amountTzs = Math.round(planDef.priceTzs * months);
+  const cleanRef = input.transactionReference.trim().toUpperCase().slice(0, 80);
+  if (cleanRef.length < 4) {
+    throw new StakabaError('Weka kumbukumbu (Transaction ID) sahihi ya HaloPesa.', 400, 'INVALID_REFERENCE');
+  }
+
+  const duplicate = await db
+    .select({ id: subscriptionPayments.id })
+    .from(subscriptionPayments)
+    .where(eq(subscriptionPayments.paymentReference, cleanRef))
+    .limit(1);
+
+  if (duplicate[0]) {
+    throw new StakabaError(
+      'Kumbukumbu hii ya malipo tayari imetumwa. Tafadhali subiri uthibitisho au wasiliana WhatsApp.',
+      409,
+      'DUPLICATE_REFERENCE',
+    );
+  }
+
+  const now = new Date();
+  const [created] = await db
+    .insert(subscriptionPayments)
+    .values({
+      businessId: input.businessId,
+      subscriptionId: input.subscriptionId,
+      planCode: input.planCode,
+      amountTzs,
+      currency: 'TZS',
+      provider: 'manual',
+      environment: 'manual',
+      paymentMethod: 'HaloPesa',
+      network: 'HaloPesa',
+      mobileNumber: input.senderPhone.trim().slice(0, 32),
+      paymentReference: cleanRef,
+      idempotencyKey: `halopesa-${input.businessId}-${cleanRef}`,
+      durationMonths: months,
+      status: 'pending',
+      verifiedByEmail: 'halopesa-pending',
+      notes: `Direct HaloPesa transfer to 0616085714 (AHMADI SEIF ATHUMANI) submitted by ${input.userEmail || 'owner'}`,
+      createdAt: now,
+      updatedAt: now,
+      verifiedAt: now,
+    })
+    .returning();
+
+  return serializePayment(created);
+}
+
 export async function attachStakabaReference(
   paymentId: number,
   businessId: number,
