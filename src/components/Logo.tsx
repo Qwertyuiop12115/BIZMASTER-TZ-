@@ -23,8 +23,8 @@ export function BizmasterLogo({
         <img
           src="/pwa-192x192.png"
           alt="BIZMASTER TZ"
-          className={`${imgSize} shrink-0 rounded-full object-cover ring-1 ${
-            isLight ? 'ring-[#84CC16]/40' : 'ring-[#051328]/15'
+          className={`${imgSize} shrink-0 rounded-xl object-cover shadow-sm ring-1 ${
+            isLight ? 'ring-[#84CC16]/35' : 'ring-[#051328]/15'
           }`}
         />
       )}
