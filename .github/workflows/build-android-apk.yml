@@ -165,6 +165,8 @@ jobs:
           cp /tmp/google-services.json android/app/google-services.json
           node <<'NODE'
           const fs = require('fs');
+
+          // 1. Ensure Google Services Gradle plugin classpath in root android/build.gradle
           const rootGradlePath = 'android/build.gradle';
           let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
           if (!rootGradle.includes('com.google.gms:google-services')) {
@@ -177,12 +179,34 @@ jobs:
           } else {
             console.log('android/build.gradle already has com.google.gms:google-services');
           }
+
+          // 2. Enable Google Sign-In native dependencies for @capacitor-firebase/authentication
+          // Without rgcfaIncludeGoogle = true, the app crashes immediately on launch with NoClassDefFoundError!
+          const varsPath = 'android/variables.gradle';
+          let varsTxt = fs.readFileSync(varsPath, 'utf8');
+          if (!varsTxt.includes('rgcfaIncludeGoogle')) {
+            varsTxt = varsTxt.replace(
+              /ext\s*\{/,
+              'ext {\n    rgcfaIncludeGoogle = true',
+            );
+            console.log('Added rgcfaIncludeGoogle = true to android/variables.gradle');
+          } else {
+            varsTxt = varsTxt.replace(/rgcfaIncludeGoogle\s*=\s*\w+/g, 'rgcfaIncludeGoogle = true');
+            console.log('Set rgcfaIncludeGoogle = true in android/variables.gradle');
+          }
+          // Bump minSdkVersion to 23 if lower (required by modern Firebase Auth / AndroidX Credentials)
+          const minSdkMatch = varsTxt.match(/minSdkVersion\s*=\s*(\d+)/);
+          if (minSdkMatch && Number(minSdkMatch[1]) < 23) {
+            varsTxt = varsTxt.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 23');
+            console.log(`Bumped minSdkVersion from ${minSdkMatch[1]} to 23`);
+          }
+          fs.writeFileSync(varsPath, varsTxt);
           NODE
           npx cap sync android
           node <<'NODE'
           const fs = require('fs');
           const appGradlePath = 'android/app/build.gradle';
-          const appGradle = fs.readFileSync(appGradlePath, 'utf8');
+          let appGradle = fs.readFileSync(appGradlePath, 'utf8');
           if (!appGradle.includes('com.google.gms.google-services')) {
             fs.appendFileSync(appGradlePath, "\napply plugin: 'com.google.gms.google-services'\n");
             console.log('Appended com.google.gms.google-services plugin to android/app/build.gradle');
@@ -194,6 +218,11 @@ jobs:
             process.exit(1);
           }
           console.log('Confirmed android/app/google-services.json is in place.');
+          const pluginGradlePath = 'node_modules/@capacitor-firebase/authentication/android/build.gradle';
+          if (fs.existsSync(pluginGradlePath)) {
+            const pluginGradle = fs.readFileSync(pluginGradlePath, 'utf8');
+            console.log('Plugin build.gradle checks rgcfaIncludeGoogle:', pluginGradle.includes('rgcfaIncludeGoogle'));
+          }
           NODE
 
       - name: Generate BIZMASTER TZ app icons for all Android densities
@@ -254,15 +283,30 @@ jobs:
             fs.writeFileSync(manifestPath, manifest);
           }
 
+          const gs = JSON.parse(fs.readFileSync('/tmp/google-services.json', 'utf8'));
+          const clients = Array.isArray(gs.client) ? gs.client : [];
+          const match = clients.find(
+            (c) => c?.client_info?.android_client_info?.package_name === 'tz.bizmaster.app',
+          );
+          const hasWebOauth = (match?.oauth_client || []).some((o) => o.client_type === 3);
+          const fallbackDefaultWebClient = hasWebOauth
+            ? ''
+            : '\n    <string name="default_web_client_id">436898662652-1eag87ek1c49hrgof7cmabter8v3qqav.apps.googleusercontent.com</string>';
+
+          console.log(
+            hasWebOauth
+              ? 'google-services.json has client_type=3; letting plugin generate default_web_client_id.'
+              : 'google-services.json lacks client_type=3; injecting fallback default_web_client_id in strings.xml.',
+          );
+
           const stringsPath = 'android-capacitor/android/app/src/main/res/values/strings.xml';
-          // Do NOT redefine default_web_client_id here; google-services.json generates it automatically
           const stringsXml = `<?xml version='1.0' encoding='utf-8'?>
           <resources>
               <string name="app_name">BIZMASTER TZ</string>
               <string name="title_activity_main">BIZMASTER TZ</string>
               <string name="package_name">tz.bizmaster.app</string>
               <string name="custom_url_scheme">tz.bizmaster.app</string>
-              <string name="server_client_id">436898662652-1eag87ek1c49hrgof7cmabter8v3qqav.apps.googleusercontent.com</string>
+              <string name="server_client_id">436898662652-1eag87ek1c49hrgof7cmabter8v3qqav.apps.googleusercontent.com</string>${fallbackDefaultWebClient}
           </resources>
           `;
           fs.writeFileSync(stringsPath, stringsXml);
@@ -273,7 +317,26 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
+          echo "=== Verifying bundled Google Sign-In dependencies ==="
+          DEPS_OUT=$(./gradlew app:dependencies --configuration debugRuntimeClasspath --no-daemon | grep -E "play-services-auth|firebase-auth|androidx\.credentials" || true)
+          echo "$DEPS_OUT"
+          if ! echo "$DEPS_OUT" | grep -q "play-services-auth\|androidx.credentials"; then
+            echo "::error::Google Sign-In native dependencies (play-services-auth / androidx.credentials) hazijafungwa ndani ya APK! Angalia rgcfaIncludeGoogle."
+            exit 1
+          fi
+          echo "=== Verifying generated Google Services values.xml ==="
+          GS_VALS=$(find app/build/generated/res -name "values.xml" -path "*GoogleServices*" 2>/dev/null | head -n 1 || true)
+          if [[ -z "$GS_VALS" ]]; then
+            echo "::error::google-services plugin haikuzalisha values.xml! Firebase ita-crash ikifunguliwa."
+            exit 1
+          fi
+          grep -oE 'name="[^"]+"' "$GS_VALS" || true
+          if ! grep -q 'name="google_app_id"' "$GS_VALS"; then
+            echo "::error::google_app_id haipo kwenye values.xml iliyozalishwa!"
+            exit 1
+          fi
           cp app/build/outputs/apk/debug/app-debug.apk ../../BIZMASTER-TZ.apk
+          ls -lh ../../BIZMASTER-TZ.apk
 
       - name: Upload BIZMASTER-TZ.apk artifact
         uses: actions/upload-artifact@v4
