@@ -370,18 +370,67 @@ jobs:
           retention-days: 30
 
       - name: Publish public direct-download GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: BIZMASTER TZ Android App (APK)
-          body: |
-            Pakua **BIZMASTER TZ** moja kwa moja kwenye simu yako ya Android bila haja ya kufungua ZIP.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          APP_URL: ${{ steps.url.outputs.app_url }}
+        run: |
+          if [[ ! -s BIZMASTER-TZ.apk ]]; then
+            echo "::error::BIZMASTER-TZ.apk haikupatikana au ni tupu!"
+            exit 1
+          fi
+          ls -lh BIZMASTER-TZ.apk
 
-            **Link ya kudownload moja kwa moja:**
-            https://github.com/${{ github.repository }}/releases/latest/download/BIZMASTER-TZ.apk
+          cat > /tmp/release-notes.md <<EOF
+          Pakua **BIZMASTER TZ** moja kwa moja kwenye simu yako ya Android bila haja ya kufungua ZIP.
 
-            **Offline Mode:** Programu nzima imefungwa ndani ya APK hii (inafunguka hata bila intaneti baada ya kufunga Recents au kuzima simu, na kusawazisha data intaneti ikirudi).
+          **Link ya kudownload moja kwa moja:**
+          https://github.com/${REPO}/releases/latest/download/BIZMASTER-TZ.apk
 
-            *(Backend API URL: ${{ steps.url.outputs.app_url }})*
-          files: BIZMASTER-TZ.apk
-          make_latest: 'true'
+          **Offline Mode:** Programu nzima imefungwa ndani ya APK hii (inafunguka hata bila intaneti baada ya kufunga Recents au kuzima simu, na kusawazisha data intaneti ikirudi).
+
+          *(Backend API URL: ${APP_URL})*
+          EOF
+
+          # Remove any stale/broken asset named BIZMASTER-TZ.apk by numeric REST ID
+          # to avoid GitHub ReleaseAsset validation errors on overwrite.
+          if gh api "repos/${REPO}/releases/tags/latest" >/dev/null 2>&1; then
+            ASSET_IDS=$(gh api "repos/${REPO}/releases/tags/latest" --jq '.assets[] | select(.name=="BIZMASTER-TZ.apk") | .id' 2>/dev/null || true)
+            for AID in $ASSET_IDS; do
+              echo "Deleting previous BIZMASTER-TZ.apk asset (id=$AID)..."
+              gh api -X DELETE "repos/${REPO}/releases/assets/${AID}" >/dev/null 2>&1 || true
+            done
+            if [[ -n "$ASSET_IDS" ]]; then
+              sleep 4
+            fi
+            gh release edit latest \
+              --repo "$REPO" \
+              --title "BIZMASTER TZ Android App (APK)" \
+              --notes-file /tmp/release-notes.md \
+              --latest
+          else
+            gh release create latest \
+              --repo "$REPO" \
+              --target "$GITHUB_SHA" \
+              --title "BIZMASTER TZ Android App (APK)" \
+              --notes-file /tmp/release-notes.md \
+              --latest
+          fi
+
+          # Upload with retries in case GitHub takes a few seconds to finalize asset deletion.
+          UPLOADED=0
+          for ATTEMPT in 1 2 3; do
+            echo "Uploading BIZMASTER-TZ.apk (attempt $ATTEMPT/3)..."
+            if gh release upload latest BIZMASTER-TZ.apk --repo "$REPO" --clobber; then
+              UPLOADED=1
+              break
+            fi
+            echo "Upload attempt $ATTEMPT failed; waiting 6s before retry..."
+            sleep 6
+          done
+          if [[ "$UPLOADED" -ne 1 ]]; then
+            echo "::error::Imeshindikana kupakia BIZMASTER-TZ.apk kwenye GitHub Release baada ya majaribio 3."
+            exit 1
+          fi
+          echo "Published! Direct download URL: https://github.com/${REPO}/releases/latest/download/BIZMASTER-TZ.apk"
