@@ -375,6 +375,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           APP_URL: ${{ steps.url.outputs.app_url }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           if [[ ! -s BIZMASTER-TZ.apk ]]; then
             echo "::error::BIZMASTER-TZ.apk haikupatikana au ni tupu!"
@@ -382,55 +384,51 @@ jobs:
           fi
           ls -lh BIZMASTER-TZ.apk
 
+          # Always use a unique versioned tag so GitHub Immutable Releases never
+          # block publishing, while --latest keeps /releases/latest/download/BIZMASTER-TZ.apk updated.
+          TAG="v$(date -u +%Y.%m.%d)-${RUN_NUMBER}.${RUN_ATTEMPT}"
+          DIRECT_LATEST_URL="https://github.com/${REPO}/releases/latest/download/BIZMASTER-TZ.apk"
+          DIRECT_VERSION_URL="https://github.com/${REPO}/releases/download/${TAG}/BIZMASTER-TZ.apk"
+
           cat > /tmp/release-notes.md <<EOF
           Pakua **BIZMASTER TZ** moja kwa moja kwenye simu yako ya Android bila haja ya kufungua ZIP.
 
-          **Link ya kudownload moja kwa moja:**
-          https://github.com/${REPO}/releases/latest/download/BIZMASTER-TZ.apk
+          **Link ya kudownload moja kwa moja (toleo jipya zaidi):**
+          ${DIRECT_LATEST_URL}
+
+          **Link ya toleo hili (${TAG}):**
+          ${DIRECT_VERSION_URL}
 
           **Offline Mode:** Programu nzima imefungwa ndani ya APK hii (inafunguka hata bila intaneti baada ya kufunga Recents au kuzima simu, na kusawazisha data intaneti ikirudi).
 
           *(Backend API URL: ${APP_URL})*
           EOF
 
-          # Remove any stale/broken asset named BIZMASTER-TZ.apk by numeric REST ID
-          # to avoid GitHub ReleaseAsset validation errors on overwrite.
-          if gh api "repos/${REPO}/releases/tags/latest" >/dev/null 2>&1; then
-            ASSET_IDS=$(gh api "repos/${REPO}/releases/tags/latest" --jq '.assets[] | select(.name=="BIZMASTER-TZ.apk") | .id' 2>/dev/null || true)
-            for AID in $ASSET_IDS; do
-              echo "Deleting previous BIZMASTER-TZ.apk asset (id=$AID)..."
-              gh api -X DELETE "repos/${REPO}/releases/assets/${AID}" >/dev/null 2>&1 || true
-            done
-            if [[ -n "$ASSET_IDS" ]]; then
-              sleep 4
-            fi
-            gh release edit latest \
-              --repo "$REPO" \
-              --title "BIZMASTER TZ Android App (APK)" \
-              --notes-file /tmp/release-notes.md \
-              --latest
-          else
-            gh release create latest \
-              --repo "$REPO" \
-              --target "$GITHUB_SHA" \
-              --title "BIZMASTER TZ Android App (APK)" \
-              --notes-file /tmp/release-notes.md \
-              --latest
-          fi
+          # Create as draft -> upload asset -> publish as Latest.
+          # This guarantees full compatibility with GitHub Immutable Releases.
+          echo "Creating draft release ${TAG}..."
+          gh release create "$TAG" \
+            --repo "$REPO" \
+            --target "$GITHUB_SHA" \
+            --title "BIZMASTER TZ Android App (${TAG})" \
+            --notes-file /tmp/release-notes.md \
+            --draft
 
-          # Upload with retries in case GitHub takes a few seconds to finalize asset deletion.
-          UPLOADED=0
-          for ATTEMPT in 1 2 3; do
-            echo "Uploading BIZMASTER-TZ.apk (attempt $ATTEMPT/3)..."
-            if gh release upload latest BIZMASTER-TZ.apk --repo "$REPO" --clobber; then
-              UPLOADED=1
-              break
-            fi
-            echo "Upload attempt $ATTEMPT failed; waiting 6s before retry..."
-            sleep 6
-          done
-          if [[ "$UPLOADED" -ne 1 ]]; then
-            echo "::error::Imeshindikana kupakia BIZMASTER-TZ.apk kwenye GitHub Release baada ya majaribio 3."
-            exit 1
-          fi
-          echo "Published! Direct download URL: https://github.com/${REPO}/releases/latest/download/BIZMASTER-TZ.apk"
+          echo "Uploading BIZMASTER-TZ.apk to draft release ${TAG}..."
+          gh release upload "$TAG" BIZMASTER-TZ.apk --repo "$REPO"
+
+          echo "Publishing release ${TAG} as Latest..."
+          gh release edit "$TAG" \
+            --repo "$REPO" \
+            --draft=false \
+            --latest
+
+          {
+            echo "### BIZMASTER TZ APK Iko Tayari (${TAG})"
+            echo "- **Latest URL:** ${DIRECT_LATEST_URL}"
+            echo "- **Version URL:** ${DIRECT_VERSION_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Published ${TAG}!"
+          echo "Latest direct URL: ${DIRECT_LATEST_URL}"
+          echo "Version direct URL: ${DIRECT_VERSION_URL}"
