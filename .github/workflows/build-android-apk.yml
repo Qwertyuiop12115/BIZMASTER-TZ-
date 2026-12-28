@@ -97,33 +97,67 @@ jobs:
       - name: Install ImageMagick for Android launcher icons
         run: sudo apt-get update -y && sudo apt-get install -y imagemagick
 
-      - name: Restore optional stable signing keystore
+      - name: Restore permanent release keystore (or fallback to debug)
+        id: signing
         shell: bash
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+          RELEASE_KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          RELEASE_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RELEASE_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          DEBUG_KS_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
         run: |
-          mkdir -p "$HOME/.android"
-          if [[ -n "$KEYSTORE_B64" ]]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
-            echo "Restored stable debug.keystore from secret."
+          if [[ -n "$RELEASE_KS_B64" || -n "$RELEASE_KS_PASS" || -n "$RELEASE_KEY_ALIAS" || -n "$RELEASE_KEY_PASS" ]]; then
+            if [[ -z "$RELEASE_KS_B64" || -z "$RELEASE_KS_PASS" || -z "$RELEASE_KEY_ALIAS" || -z "$RELEASE_KEY_PASS" ]]; then
+              echo "::error::Secrets za release keystore hazijakamilika! Hakikisha zote 4 zimewekwa: ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, na ANDROID_KEY_PASSWORD."
+              exit 1
+            fi
+            printf '%s' "$RELEASE_KS_B64" | tr -d '[:space:]' | base64 -d > /tmp/bizmaster-release.jks
+            if ! keytool -list -v -keystore /tmp/bizmaster-release.jks -storepass "$RELEASE_KS_PASS" -alias "$RELEASE_KEY_ALIAS" > /tmp/ks-info.txt 2>/dev/null; then
+              echo "::error::Imeshindikana kufungua release keystore! Hakikisha ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, na ANDROID_KEY_ALIAS ni sahihi."
+              exit 1
+            fi
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "Restored permanent release keystore successfully."
           else
-            keytool -genkeypair -v \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-            echo "Generated temporary debug.keystore."
+            mkdir -p "$HOME/.android"
+            if [[ -n "$DEBUG_KS_B64" ]]; then
+              printf '%s' "$DEBUG_KS_B64" | tr -d '[:space:]' | base64 -d > "$HOME/.android/debug.keystore"
+              echo "Restored stable debug.keystore from secret."
+            else
+              keytool -genkeypair -v \
+                -keystore "$HOME/.android/debug.keystore" \
+                -storepass android -alias androiddebugkey -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+              echo "::warning::Secrets za release keystore hazijawekwa bado — APK hii itasainiwa kwa debug keystore ya muda. Ongeza ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, na ANDROID_KEY_PASSWORD kwenye GitHub Secrets."
+            fi
+            keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android > /tmp/ks-info.txt
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Print APK SHA-1 fingerprint for Firebase Console
+      - name: Print APK SHA-1 & SHA-256 fingerprints for Firebase Console
         shell: bash
+        env:
+          SIGN_MODE: ${{ steps.signing.outputs.mode }}
         run: |
-          SHA1=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep "SHA1:" | sed 's/.*SHA1: //')
-          echo "### Android APK Signing SHA-1" >> "$GITHUB_STEP_SUMMARY"
-          echo "Package name: \`tz.bizmaster.app\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "SHA-1: \`$SHA1\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "google-services.json: Verified OK" >> "$GITHUB_STEP_SUMMARY"
-          echo "SHA-1 fingerprint: $SHA1"
+          SHA1=$(grep "SHA1:" /tmp/ks-info.txt | head -n 1 | sed 's/.*SHA1: //')
+          SHA256=$(grep "SHA256:" /tmp/ks-info.txt | head -n 1 | sed 's/.*SHA256: //')
+          rm -f /tmp/ks-info.txt
+          {
+            echo "### Android APK Signing (${SIGN_MODE^^})"
+            echo "- Package name: \`tz.bizmaster.app\`"
+            echo "- Signing mode: \`${SIGN_MODE}\`"
+            echo "- SHA-1: \`${SHA1}\`"
+            echo "- SHA-256: \`${SHA256}\`"
+            echo "- google-services.json: Verified OK"
+            if [[ "$SIGN_MODE" != "release" ]]; then
+              echo "- **Kumbuka:** Kwa saini ya kudumu, ongeza Secrets 4 kwenye GitHub: \`ANDROID_KEYSTORE_B64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Signing mode: $SIGN_MODE"
+          echo "SHA-1: $SHA1"
+          echo "SHA-256: $SHA256"
 
       - name: Build offline-first web bundle into Android APK
         env:
@@ -336,13 +370,66 @@ jobs:
           fs.writeFileSync(stringsPath, stringsXml);
           NODE
 
-      - name: Build Android APK (debug installable)
+      - name: Build Android APK (permanent signed release or debug fallback)
         working-directory: android-capacitor/android
+        env:
+          SIGN_MODE: ${{ steps.signing.outputs.mode }}
+          VER_CODE: ${{ github.run_number }}
+          BM_KEYSTORE_PATH: /tmp/bizmaster-release.jks
+          BM_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BM_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          BM_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+
+          # Append Gradle version & signing overrides safely without fragile regex edits.
+          if [[ "$SIGN_MODE" == "release" ]]; then
+            cat >> app/build.gradle <<EOF
+
+          android {
+              defaultConfig {
+                  versionCode ${VER_CODE}
+                  versionName "1.0.${VER_CODE}"
+              }
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv('BM_KEYSTORE_PATH'))
+                      storePassword System.getenv('BM_KEYSTORE_PASSWORD')
+                      keyAlias System.getenv('BM_KEY_ALIAS')
+                      keyPassword System.getenv('BM_KEY_PASSWORD')
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
+            GRADLE_TASK="assembleRelease"
+            DEP_CONFIG="releaseRuntimeClasspath"
+            APK_OUT="app/build/outputs/apk/release/app-release.apk"
+          else
+            cat >> app/build.gradle <<EOF
+
+          android {
+              defaultConfig {
+                  versionCode ${VER_CODE}
+                  versionName "1.0.${VER_CODE}"
+              }
+          }
+          EOF
+            GRADLE_TASK="assembleDebug"
+            DEP_CONFIG="debugRuntimeClasspath"
+            APK_OUT="app/build/outputs/apk/debug/app-debug.apk"
+          fi
+
+          echo "Running ./gradlew ${GRADLE_TASK} (versionCode=${VER_CODE}, mode=${SIGN_MODE})..."
+          ./gradlew "$GRADLE_TASK" --no-daemon --stacktrace
+
           echo "=== Verifying bundled Google Sign-In dependencies ==="
-          DEPS_OUT=$(./gradlew app:dependencies --configuration debugRuntimeClasspath --no-daemon | grep -E "play-services-auth|firebase-auth|androidx\.credentials" || true)
+          DEPS_OUT=$(./gradlew app:dependencies --configuration "$DEP_CONFIG" --no-daemon | grep -E "play-services-auth|firebase-auth|androidx\.credentials" || true)
           echo "$DEPS_OUT"
           if ! echo "$DEPS_OUT" | grep -q "play-services-auth\|androidx.credentials"; then
             echo "::error::Google Sign-In native dependencies (play-services-auth / androidx.credentials) hazijafungwa ndani ya APK! Angalia rgcfaIncludeGoogle."
@@ -359,7 +446,17 @@ jobs:
             echo "::error::google_app_id haipo kwenye values.xml iliyozalishwa!"
             exit 1
           fi
-          cp app/build/outputs/apk/debug/app-debug.apk ../../BIZMASTER-TZ.apk
+
+          if [[ ! -f "$APK_OUT" ]]; then
+            echo "::error::APK haikupatikana kwenye $APK_OUT!"
+            exit 1
+          fi
+
+          if [[ "$SIGN_MODE" == "release" ]]; then
+            jarsigner -verify -certs "$APK_OUT" >/dev/null && echo "Release APK signature verified OK!" || echo "::warning::jarsigner verification returned a warning (v2/v3 signing may still be valid)."
+          fi
+
+          cp "$APK_OUT" ../../BIZMASTER-TZ.apk
           ls -lh ../../BIZMASTER-TZ.apk
 
       - name: Upload BIZMASTER-TZ.apk artifact
@@ -432,3 +529,8 @@ jobs:
           echo "Published ${TAG}!"
           echo "Latest direct URL: ${DIRECT_LATEST_URL}"
           echo "Version direct URL: ${DIRECT_VERSION_URL}"
+
+      - name: Clean up temporary keystore files
+        if: always()
+        shell: bash
+        run: rm -f /tmp/bizmaster-release.jks /tmp/ks-info.txt /tmp/google-services.json
