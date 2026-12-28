@@ -2307,7 +2307,9 @@ export function AdminDashboard({
                       {settingsData && (
                         <>
                           <div>
-                            <p className="text-xs font-medium text-slate-500">PostgreSQL Database</p>
+                            <p className="text-xs font-medium text-slate-500">
+                              {language === 'sw' ? 'Uhifadhi wa Data' : 'Data Storage'}
+                            </p>
                             <p className="mt-1 text-sm font-semibold text-[#047857]">
                               {settingsData.databaseConnected ? 'Connected' : 'Offline'}
                             </p>

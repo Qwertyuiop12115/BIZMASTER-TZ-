@@ -27,6 +27,37 @@
     scroll-behavior: smooth;
     color: #051328;
     background-color: #F4F6FA;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+
+  body {
+    overscroll-behavior-y: none;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  button,
+  a,
+  nav,
+  header,
+  [role="tab"] {
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
+  @media (min-width: 640px) {
+    input,
+    textarea,
+    select {
+      font-size: revert;
+    }
   }
 
   h1, h2, h3, h4, .font-display {
@@ -36,6 +67,31 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.app-press {
+  transition: transform 110ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.app-press:active {
+  transform: scale(0.96);
 }
 
 @keyframes aiFadeUp {
@@ -49,8 +105,49 @@
   }
 }
 
+@keyframes appPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes appSlideInLeft {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes appFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .ai-fade-up {
   animation: aiFadeUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.app-page-enter {
+  animation: appPageEnter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.app-drawer-panel {
+  animation: appSlideInLeft 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.app-drawer-scrim {
+  animation: appFadeIn 180ms ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -391,7 +391,7 @@ export function AdminTutorialsManager({
         </button>
       </div>
 
-      {/* Summary Stats from PostgreSQL */}
+      {/* Summary Stats */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-3.5">
           <p className="text-[11px] font-medium text-slate-500">Jumla ya Masomo</p>

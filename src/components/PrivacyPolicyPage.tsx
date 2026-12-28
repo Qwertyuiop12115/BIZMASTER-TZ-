@@ -40,7 +40,7 @@ export function PrivacyPolicyPage({ onBack }: PrivacyPolicyPageProps) {
         },
         {
           title: '7. Usalama wa Data',
-          body: 'Tunatumia mawasiliano salama ya HTTPS, uthibitishaji wa akaunti kupitia Firebase, na kutenganisha data za kila biashara kwenye kanzidata (database) ili kuhakikisha hakuna mtumiaji mwingine anayeweza kuona rekodi za biashara yako.',
+          body: 'Tunatumia mawasiliano salama ya HTTPS, uthibitishaji salama wa akaunti, na kutenganisha data za kila biashara ili kuhakikisha hakuna mtu mwingine anayeweza kuona rekodi zako.',
         },
         {
           title: '8. Haki Zako na Kufuta Akaunti',

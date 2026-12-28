@@ -472,8 +472,8 @@ export function AdminBroadcastView({
             </div>
             <p className="mt-3 text-xs leading-relaxed text-slate-500">
               {isSw
-                ? 'Arifa inahifadhiwa kwenye PostgreSQL na kuonekana mara moja kwenye kengele ya kila mtumiaji aliyelengwa (na huwasilishwa upya kila baada ya sekunde 45 au anapobonyeza kengele).'
-                : 'Alerts are stored in PostgreSQL and appear in every targeted user’s Notification Bell (auto-refreshing every 45 seconds or when opened).'}
+                ? 'Arifa inahifadhiwa na kuonekana mara moja kwenye kengele ya kila mtumiaji aliyelengwa (husasishwa kila baada ya sekunde 45 au anapoifungua).'
+                : 'Alerts are saved securely and appear in every targeted user’s Notification Bell (auto-refreshing every 45 seconds or when opened).'}
             </p>
           </div>
         </div>

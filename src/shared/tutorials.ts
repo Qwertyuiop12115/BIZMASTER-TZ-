@@ -1129,7 +1129,7 @@ export const INITIAL_TUTORIAL_SEEDS: TutorialSeedDefinition[] = [
       {
         title: 'Hifadhi Kwenye Akaunti Yako',
         instruction:
-          'Lugha unayochagua inahifadhiwa kwenye akaunti yako ya PostgreSQL ili ukifungua kwenye simu au kompyuta nyingine ikumbukwe moja kwa moja.',
+          'Lugha unayochagua inahifadhiwa kwenye akaunti yako ili ukifungua kwenye simu au kompyuta nyingine ikumbukwe moja kwa moja.',
         highlightLabel: 'Hifadhi Otomatiki',
       },
     ],

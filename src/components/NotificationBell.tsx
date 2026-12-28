@@ -182,7 +182,7 @@ export function NotificationBell() {
       <button
         type="button"
         onClick={handleToggle}
-        className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-[#0B1F3A] transition-colors hover:bg-slate-50"
+        className="app-press relative flex h-10 w-10 items-center justify-center rounded-full text-[#051328] transition-colors hover:bg-slate-100 sm:h-9 sm:w-9 sm:rounded-xl sm:border sm:border-slate-200 sm:bg-white sm:hover:bg-slate-50"
         aria-label={
           unreadCount > 0
             ? tr(t.notifications.bellAriaUnread, { count: unreadCount })
@@ -191,9 +191,9 @@ export function NotificationBell() {
         aria-expanded={open}
         aria-haspopup="menu"
       >
-        <Bell className="h-4 w-4" />
+        <Bell className="h-[19px] w-[19px] sm:h-4 sm:w-4" />
         {unreadCount > 0 && (
-          <span className="absolute -right-1.5 -top-1.5 flex min-w-[1.15rem] h-[1.15rem] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums">
+          <span className="absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white tabular-nums sm:-right-1.5 sm:-top-1.5 sm:ring-0">
             {badgeLabel}
           </span>
         )}

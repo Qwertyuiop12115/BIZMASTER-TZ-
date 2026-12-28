@@ -122,7 +122,7 @@ export const en = {
     switchToLogin: 'Login',
     switchToRegister: 'Register',
     securityNote:
-      'Your business data is isolated strictly to your own account in PostgreSQL.',
+      'Your business data is kept private and protected strictly for your account.',
     sideHeadline:
       'Clear daily records for small and medium businesses in Tanzania.',
     sideDescription:
@@ -226,7 +226,7 @@ export const en = {
     featureCards: {
       salesTitle: 'Fast sales logging with automatic stock updates',
       salesDesc:
-        'Pick a product from your catalog, enter quantity and payment method (Cash, M-Pesa, Tigo Pesa, Airtel Money, or Credit), and save. Stock quantities adjust immediately inside a safe database transaction, and credit sales update the customer balance automatically.',
+        'Pick a product from your catalog, enter quantity and payment method (Cash, M-Pesa, Tigo Pesa, Airtel Money, or Credit), and save. Stock quantities adjust automatically and safely, and credit sales update the customer balance right away.',
       expensesTitle: 'Expenses & estimated profit',
       expensesDesc:
         'Record rent, TANESCO power, salaries, transport, restocking, and licenses. Profit subtracts cost of goods sold and operating expenses directly from your real sales totals.',
@@ -238,7 +238,7 @@ export const en = {
         'Set custom reorder thresholds for every SKU. Items at or below threshold surface immediately on your dashboard so you can restock fast-moving goods on time.',
       reportsTitle: 'Exportable reports & private storage',
       reportsDesc:
-        'Break down expenses by category and sales by payment method, export CSV spreadsheets for accounting, and rely on strict per-business isolation backed by PostgreSQL.',
+        'Break down expenses by category and sales by payment method, export CSV spreadsheets for accounting, and keep every business’s records strictly private and separate.',
       inventoryTitle: 'Full inventory visibility with SKU & unit control',
       inventoryDesc:
         'Track products by piece, carton, kilogram, bag, bottle, or service. Compare buying cost against selling price to see your stock value at cost and expected retail value in real time.',
@@ -294,7 +294,7 @@ export const en = {
       },
       {
         q: 'Can another business see my sales, products, or customer list?',
-        a: 'No. Every account is tied strictly to its own business workspace in PostgreSQL. All server requests verify your sign-in token and isolate records to your business ID only.',
+        a: 'No. Every account has its own private business workspace. All requests verify your sign-in and only ever show records belonging to your business.',
       },
       {
         q: 'Which payment methods can I track on daily sales?',
